@@ -77,10 +77,9 @@ class _SupportContactsScreenState extends State<SupportContactsScreen> {
       final formattedPhone = cleanPhone.startsWith('0') ? '9$cleanPhone' : (cleanPhone.startsWith('90') ? cleanPhone : '90$cleanPhone');
       final uri = Uri.parse('https://wa.me/$formattedPhone?text=${Uri.encodeComponent('Merhaba $name, uygulamada yardıma ihtiyacım var.')}');
       try {
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        } else {
-          _showSnack('$name kişisine WhatsApp mesajı açılamadı ($phone)');
+        final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!launched) {
+          await launchUrl(uri, mode: LaunchMode.platformDefault);
         }
       } catch (_) {
         _showSnack('$name kişisine WhatsApp mesajı açılamadı.');
@@ -90,11 +89,7 @@ class _SupportContactsScreenState extends State<SupportContactsScreen> {
       _speak('$name aranıyor. Telefon numarası: $phone');
       final uri = Uri.parse('tel:$phone');
       try {
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(uri);
-        } else {
-          _showSnack('$name ($phone) aranıyor...');
-        }
+        await launchUrl(uri);
       } catch (_) {
         _showSnack('$name aranıyor...');
       }

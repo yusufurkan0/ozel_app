@@ -110,6 +110,18 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
   // Tarih sorusu geçici durumu
   DateTime _selectedDate = DateTime.now();
 
+  // Öğrencinin anlık duygu durumu (Panele de yansır)
+  String _selectedMood = 'Mutlu 😊';
+  static const List<Map<String, String>> _moodOptions = [
+    {'label': 'Mutlu', 'emoji': '😊', 'value': 'Mutlu 😊'},
+    {'label': 'Normal', 'emoji': '🙂', 'value': 'Normal 🙂'},
+    {'label': 'Heyecanlı', 'emoji': '🤩', 'value': 'Heyecanlı 🤩'},
+    {'label': 'Yorgun', 'emoji': '😴', 'value': 'Yorgun 😴'},
+    {'label': 'Stresli', 'emoji': '😟', 'value': 'Stresli 😟'},
+    {'label': 'Üzgün', 'emoji': '😢', 'value': 'Üzgün 😢'},
+    {'label': 'Kızgın', 'emoji': '😠', 'value': 'Kızgın 😠'},
+  ];
+
   late AnimationController _micPulseController;
 
   @override
@@ -123,6 +135,13 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
   }
 
   Future<void> _initServices() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedMood = prefs.getString('student_current_mood');
+      if (savedMood != null && savedMood.isNotEmpty && mounted) {
+        setState(() => _selectedMood = savedMood);
+      }
+    } catch (_) {}
     await _tts.initialize();
     try {
       await _speech.initialize(
@@ -365,6 +384,20 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
         inputType: QuestionInputType.textVoice,
         hint: 'Sana yardımcı olacak önerilerin...',
       ),
+      EvalQuestion(
+        id: 'is_duygu_durumu',
+        text: 'Bugün iş gününün sonunda kendini nasıl hissediyorsun?',
+        inputType: QuestionInputType.singleChoice,
+        options: [
+          'Mutlu 😊',
+          'Normal 🙂',
+          'Heyecanlı 🤩',
+          'Yorgun 😴',
+          'Stresli 😟',
+          'Üzgün 😢',
+          'Kızgın 😠',
+        ],
+      ),
     ];
   }
 
@@ -507,6 +540,20 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
         inputType: QuestionInputType.textVoice,
         hint: 'Öğretmenine önerin veya fikirlerin...',
       ),
+      EvalQuestion(
+        id: 'okul_duygu_durumu',
+        text: 'Bugün okul gününün sonunda kendini nasıl hissediyorsun?',
+        inputType: QuestionInputType.singleChoice,
+        options: [
+          'Mutlu 😊',
+          'Normal 🙂',
+          'Heyecanlı 🤩',
+          'Yorgun 😴',
+          'Stresli 😟',
+          'Üzgün 😢',
+          'Kızgın 😠',
+        ],
+      ),
     ];
   }
 
@@ -635,6 +682,20 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
         text: 'Yarın neyi daha iyi yapmak istiyorum?',
         inputType: QuestionInputType.textVoice,
         hint: 'Yarın için hedefin veya dileğin...',
+      ),
+      EvalQuestion(
+        id: 'gun_duygu_durumu',
+        text: 'Bugün kendini genel olarak nasıl hissediyorsun?',
+        inputType: QuestionInputType.singleChoice,
+        options: [
+          'Mutlu 😊',
+          'Normal 🙂',
+          'Heyecanlı 🤩',
+          'Yorgun 😴',
+          'Stresli 😟',
+          'Üzgün 😢',
+          'Kızgın 😠',
+        ],
       ),
     ];
   }
@@ -778,13 +839,29 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
       }
     });
 
+    final finalMood = (detectedMood != null && detectedMood!.trim().isNotEmpty)
+        ? detectedMood!.trim()
+        : _selectedMood;
+    if (mounted) {
+      setState(() => _selectedMood = finalMood);
+    }
+
     // Canlı Öğretmen Paneline Gönder (Hatasız & Güvenli)
     TeacherSyncService.instance.sendEvaluationForm(
       formType: _activeFormType?.name ?? 'genel',
       formTitle: '$formName Gözlem Formu',
       answers: readableAnswers,
-      mood: detectedMood,
+      mood: finalMood,
     );
+  }
+
+  Future<void> _selectMood(String moodValue) async {
+    setState(() => _selectedMood = moodValue);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('student_current_mood', moodValue);
+      TeacherSyncService.instance.syncCurrentStudent();
+    } catch (_) {}
   }
 
   Future<void> _saveToHistory() async {
@@ -1029,7 +1106,97 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
+
+          // Duygu Durumu Seçici Kartı
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: const [
+                BoxShadow(color: Color(0x080F172A), blurRadius: 8, offset: Offset(0, 2)),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.sentiment_satisfied_alt_rounded, color: Color(0xFF2563EB), size: 22),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Şu An Kendini Nasıl Hissediyorsun?',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _selectedMood,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _moodOptions.map((m) {
+                    final val = m['value']!;
+                    final isSelected = _selectedMood == val;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _selectMood(val),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFCBD5E1),
+                            width: isSelected ? 1.8 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(m['emoji']!, style: const TextStyle(fontSize: 18)),
+                            const SizedBox(width: 6),
+                            Text(
+                              m['label']!,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isSelected ? Colors.white : const Color(0xFF334155),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
 
           const Text(
             'Lütfen Bir Alan Seç:',

@@ -1323,6 +1323,7 @@ function renderStudentsView() {
         </div>
 
         <div style="background:#f8fafc; border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px; display:flex; flex-direction:column; gap:4px;">
+          <div>😊 Duygu Durumu: <strong>${s.mood || 'Mutlu 😊'}</strong></div>
           <div>👨‍👩‍👧 Veli: <strong>${s.parentName || 'Belirtilmedi'}</strong></div>
           <div>📞 Telefon: <strong>${s.parentPhone || 'Kayıtlı Değil'}</strong></div>
           <div>⏰ Son Etkinlik: <strong>${s.lastActive || 'Yeni Katıldı'}</strong></div>

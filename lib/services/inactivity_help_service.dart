@@ -180,7 +180,7 @@ class InactivityHelpService {
                         Navigator.pop(ctx);
                         try {
                           final uri = Uri.parse('tel:112');
-                          if (await canLaunchUrl(uri)) await launchUrl(uri);
+                          await launchUrl(uri);
                         } catch (_) {}
                       },
                     ),
@@ -218,15 +218,11 @@ class InactivityHelpService {
                             final clean = phone.replaceAll(RegExp(r'[^\d]'), '');
                             final formatted = clean.startsWith('0') ? '9$clean' : (clean.startsWith('90') ? clean : '90$clean');
                             final uri = Uri.parse('https://wa.me/$formatted?text=${Uri.encodeComponent('Merhaba $name, uygulamada desteğe ihtiyacım var.')}');
-                            if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri, mode: LaunchMode.externalApplication);
-                            }
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
                           } else {
                             _speak('$name aranıyor.');
                             final uri = Uri.parse('tel:$phone');
-                            if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri);
-                            }
+                            await launchUrl(uri);
                           }
                         } catch (_) {}
                       },

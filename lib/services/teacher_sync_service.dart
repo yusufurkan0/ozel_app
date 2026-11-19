@@ -125,12 +125,15 @@ class TeacherSyncService {
     String? avatar,
     String? address,
     String? notes,
+    String? mood,
     http.Client? client,
   }) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) return false;
 
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedMood = mood ?? prefs.getString('student_current_mood') ?? 'Mutlu 😊';
       final cleanAge = int.tryParse((age ?? '').replaceAll(RegExp(r'\D'), '')) ?? 14;
       final sanitizedSlug = cleanName
           .toLowerCase()
@@ -155,6 +158,7 @@ class TeacherSyncService {
             : 'Belirtilmedi',
         'address': address ?? '',
         'notes': notes ?? '',
+        'mood': savedMood,
         'cashBudget': 500,
         'cardLimit': 1000,
         'cardRemaining': 1000,
@@ -284,6 +288,13 @@ class TeacherSyncService {
         };
       }).toList();
 
+      final savedMood = (mood != null && mood.trim().isNotEmpty)
+          ? mood.trim()
+          : (prefs.getString('student_current_mood') ?? 'Mutlu 😊');
+      if (mood != null && mood.trim().isNotEmpty) {
+        await prefs.setString('student_current_mood', savedMood);
+      }
+
       final now = DateTime.now();
       final evalId = 'eval_${now.millisecondsSinceEpoch}';
       final payload = {
@@ -293,7 +304,7 @@ class TeacherSyncService {
         'studentAvatar': avatar,
         'formType': formType,
         'formTitle': formTitle,
-        'mood': mood ?? 'Mutlu 😊',
+        'mood': savedMood,
         'date': '${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')}.${now.year}',
         'time': '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
         'status': 'pending',

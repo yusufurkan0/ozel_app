@@ -378,10 +378,15 @@ class _DisasterEmergencyScreenState extends State<DisasterEmergencyScreen> with 
                   Navigator.pop(ctx);
                   final uri = Uri.parse(course.youtubeUrl);
                   try {
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    if (!launched) {
+                      await launchUrl(uri, mode: LaunchMode.platformDefault);
                     }
-                  } catch (_) {}
+                  } catch (_) {
+                    try {
+                      await launchUrl(uri, mode: LaunchMode.platformDefault);
+                    } catch (_) {}
+                  }
                 },
               ),
             ),
@@ -401,10 +406,15 @@ class _DisasterEmergencyScreenState extends State<DisasterEmergencyScreen> with 
                   Navigator.pop(ctx);
                   final uri = Uri.parse(course.moodleUrl);
                   try {
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    if (!launched) {
+                      await launchUrl(uri, mode: LaunchMode.platformDefault);
                     }
-                  } catch (_) {}
+                  } catch (_) {
+                    try {
+                      await launchUrl(uri, mode: LaunchMode.platformDefault);
+                    } catch (_) {}
+                  }
                 },
               ),
             ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/game_progress_service.dart';
 import '../services/teacher_sync_service.dart';
 import '../services/timer_service.dart';
@@ -24,7 +25,7 @@ import 'register_screen.dart';
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  void _showStudentProfileDialog(BuildContext context, GameProgressService game) {
+  void _showStudentProfileDialog(BuildContext context, GameProgressService game) async {
     const avatars = [
       'assets/images/avatars/avatar_1.jpg',
       'assets/images/avatars/avatar_2.jpg',
@@ -39,55 +40,106 @@ class HomeScreen extends StatelessWidget {
       'assets/images/avatars/avatar_11.jpg',
       'assets/images/avatars/avatar_12.jpg',
     ];
+    const moods = [
+      'Mutlu 😊',
+      'Normal 🙂',
+      'Heyecanlı 🤩',
+      'Yorgun 😴',
+      'Stresli 😟',
+      'Üzgün 😢',
+      'Kızgın 😠',
+    ];
+    final prefs = await SharedPreferences.getInstance();
+    String currentMood = prefs.getString('student_current_mood') ?? 'Mutlu 😊';
+    if (!context.mounted) return;
+
     final currentAvatar = game.avatar.startsWith('assets/')
         ? game.avatar
         : 'assets/images/avatars/avatar_1.jpg';
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
-            SizedBox(width: 8),
-            Text('Kullanıcı Profilim', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: Image.asset(
-                  currentAvatar,
-                  width: 72,
-                  height: 72,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                  errorBuilder: (_, _, _) => const Icon(Icons.person, size: 48),
+              Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
+              SizedBox(width: 8),
+              Text('Kullanıcı Profilim', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Image.asset(
+                    currentAvatar,
+                    width: 72,
+                    height: 72,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    errorBuilder: (_, _, _) => const Icon(Icons.person, size: 48),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                game.childName.isNotEmpty ? game.childName : 'Kullanıcı Profilim',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-              ),
-              if (game.childName.isEmpty) ...[
-                const SizedBox(height: 2),
-                const Text(
-                  '(İsim tanımlamak için aşağıdaki butona dokunun)',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                const SizedBox(height: 6),
+                Text(
+                  game.childName.isNotEmpty ? game.childName : 'Kullanıcı Profilim',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                 ),
-              ],
-              const SizedBox(height: 4),
-              Text(
-                '⭐ Günlük İlerleme: ${game.todaySteps.length}/${game.dailyGoal} Görev',
-                style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              const Text('Avatarını Değiştir:', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                if (game.childName.isEmpty) ...[
+                  const SizedBox(height: 2),
+                  const Text(
+                    '(İsim tanımlamak için aşağıdaki butona dokunun)',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  '⭐ Günlük İlerleme: ${game.todaySteps.length}/${game.dailyGoal} Görev',
+                  style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 14),
+                const Text('Bugün Nasıl Hissediyorsun?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF334155))),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: moods.map((m) {
+                    final isSelected = currentMood == m;
+                    return GestureDetector(
+                      onTap: () async {
+                        setDialogState(() => currentMood = m);
+                        await prefs.setString('student_current_mood', m);
+                        await game.setEmotion(m);
+                        TeacherSyncService.instance.syncCurrentStudent();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        child: Text(
+                          m,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: isSelected ? Colors.white : const Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+                const Text('Avatarını Değiştir:', style: TextStyle(fontSize: 13, color: Colors.grey)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -154,6 +206,7 @@ class HomeScreen extends StatelessWidget {
             child: const Text('Kapat'),
           ),
         ],
+      ),
       ),
     );
   }
@@ -334,7 +387,7 @@ class HomeScreen extends StatelessWidget {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontWeight: FontWeight.w800,
-                                            fontSize: 17,
+                                            fontSize: 19,
                                             color: Color(0xFF0F172A),
                                             letterSpacing: -0.3,
                                           ),
@@ -345,7 +398,7 @@ class HomeScreen extends StatelessWidget {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 12.5,
+                                            fontSize: 14,
                                             fontWeight: FontWeight.w600,
                                             color: Color(0xFF64748B),
                                           ),
@@ -371,7 +424,7 @@ class HomeScreen extends StatelessWidget {
                             );
                           },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                             decoration: BoxDecoration(
                               color: const Color(0xFFEFF6FF),
                               borderRadius: BorderRadius.circular(16),
@@ -380,13 +433,13 @@ class HomeScreen extends StatelessWidget {
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.info_rounded, size: 17, color: Color(0xFF1D4ED8)),
+                                Icon(Icons.info_rounded, size: 19, color: Color(0xFF1D4ED8)),
                                 SizedBox(width: 5),
                                 Text(
                                   'Genel Bilgiler',
                                   style: TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 13,
+                                    fontSize: 14.5,
                                     color: Color(0xFF1D4ED8),
                                   ),
                                 ),
@@ -558,9 +611,14 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: Center(
                 child: SizedBox(
-                  width: 54,
-                  height: 54,
-                  child: Center(child: app.iconBuilder()),
+                  width: 64,
+                  height: 64,
+                  child: Center(
+                    child: Transform.scale(
+                      scale: 1.18,
+                      child: app.iconBuilder(),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -575,7 +633,7 @@ class HomeScreen extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 15.5,
+                  fontSize: 18.0,
                   fontWeight: FontWeight.w900,
                   color: app.textColor,
                   height: 1.15,

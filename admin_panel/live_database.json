@@ -7459,48 +7459,6 @@
       "isPublishedToApp": true
     }
   ],
-  "tasks": [
-    {
-      "studentId": "std_bek_i̇sm",
-      "studentName": "Bek İsm",
-      "title": "abosbek",
-      "category": "Öz Bakım",
-      "icon": "🎯",
-      "dueDate": "Bugün, 20:00",
-      "priority": "medium",
-      "points": 15,
-      "assignedBy": "Yönetici (Admin)",
-      "id": "tsk_1792659882819",
-      "isCompleted": false,
-      "createdAt": "2026-10-22T09:04:42.819Z"
-    },
-    {
-      "studentId": "std_deneme",
-      "studentName": "deneme",
-      "title": "deneme",
-      "category": "Öz Bakım",
-      "icon": "🎯",
-      "dueDate": "Bugün, 20:00",
-      "priority": "medium",
-      "points": 15,
-      "assignedBy": "Yönetici (Admin)",
-      "id": "tsk_1792236413131",
-      "isCompleted": false,
-      "createdAt": "2026-10-17T11:26:53.131Z"
-    },
-    {
-      "studentId": "std_burak_kaya",
-      "studentName": "burak kaya",
-      "title": "dişleri unutma",
-      "category": "Öz Bakım",
-      "icon": "🎯",
-      "dueDate": "Bugün, 20:00",
-      "priority": "medium",
-      "points": 15,
-      "assignedBy": "Öğretmen",
-      "id": "tsk_1792234270035",
-      "isCompleted": false
-    }
-  ],
-  "lastUpdated": 1793977020.2479174
+  "tasks": [],
+  "lastUpdated": 1795069083.780117
 }

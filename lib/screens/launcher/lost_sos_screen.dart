@@ -462,9 +462,7 @@ class _LostSosScreenState extends State<LostSosScreen> {
                           _speak('112 Polis İmdat aranıyor.');
                           final uri = Uri.parse('tel:112');
                           try {
-                            if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri);
-                            }
+                            await launchUrl(uri);
                           } catch (_) {}
                           if (ctx.mounted) {
                             ScaffoldMessenger.of(ctx).showSnackBar(
@@ -793,21 +791,16 @@ class _LostSosScreenState extends State<LostSosScreen> {
           : (cleanPhone.startsWith('90') ? cleanPhone : '90$cleanPhone');
       final uri = Uri.parse('https://wa.me/$formattedPhone?text=${Uri.encodeComponent(message)}');
       try {
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        } else {
+        final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!launched) {
           final genericWa = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(message)}');
-          if (await canLaunchUrl(genericWa)) {
-            await launchUrl(genericWa, mode: LaunchMode.externalApplication);
-          }
+          await launchUrl(genericWa, mode: LaunchMode.externalApplication);
         }
       } catch (_) {}
     } else {
       final genericWa = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(message)}');
       try {
-        if (await canLaunchUrl(genericWa)) {
-          await launchUrl(genericWa, mode: LaunchMode.externalApplication);
-        }
+        await launchUrl(genericWa, mode: LaunchMode.externalApplication);
       } catch (_) {}
     }
 
@@ -838,9 +831,8 @@ class _LostSosScreenState extends State<LostSosScreen> {
     final telUri = Uri.parse('tel:$phone');
 
     try {
-      if (await canLaunchUrl(telUri)) {
-        await launchUrl(telUri);
-      } else if (await canLaunchUrl(smsUri)) {
+      final launched = await launchUrl(telUri);
+      if (!launched) {
         await launchUrl(smsUri);
       }
     } catch (_) {}
