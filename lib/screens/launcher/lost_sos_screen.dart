@@ -94,6 +94,7 @@ class _LostSosScreenState extends State<LostSosScreen> {
 
     await _prefs?.setString('user_home_address', address);
     await _prefs?.setString('sos_home_address', address);
+
     _speak('Bilgileriniz kaydedildi.');
   }
 

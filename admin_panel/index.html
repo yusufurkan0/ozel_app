@@ -91,26 +91,47 @@
           <span class="icon">📊</span>
           <span>Genel Bakış</span>
         </button>
-        <button class="nav-item" data-view="evaluations">
-          <span class="icon">📋</span>
-          <span>Gelen Anketler</span>
-          <span class="nav-badge" id="evalBadge" style="display:none;">0</span>
+        <button class="nav-item" data-view="research-analytics">
+          <span class="icon">📈</span>
+          <span>Anket & Kullanım Analizi</span>
         </button>
 
-        <div class="nav-section-title">İçerik & Eğitim</div>
+        <div class="nav-section-title">Uygulama Modülleri (12 Modül)</div>
         <button class="nav-item" data-view="recipes">
           <span class="icon">🍳</span>
           <span>Mutfak & Tarifler (Lezzet +1)</span>
+        </button>
+        <button class="nav-item" data-view="games-stories">
+          <span class="icon">🎮</span>
+          <span>Oyun & Sosyal Öyküler</span>
+        </button>
+        <button class="nav-item" data-view="disaster">
+          <span class="icon">🚨</span>
+          <span>Afet, Video & Sözlük</span>
         </button>
         <button class="nav-item" data-view="tasks">
           <span class="icon">🎯</span>
           <span>Görevler & Ödevler</span>
         </button>
-
-        <div class="nav-section-title">Kullanıcı Yönetimi</div>
-        <button class="nav-item" data-view="students">
-          <span class="icon">👥</span>
-          <span>Öğrenci Takibi</span>
+        <button class="nav-item" data-view="calendar">
+          <span class="icon">📅</span>
+          <span>Takvimim (Haftalık Tablo)</span>
+        </button>
+        <button class="nav-item" data-view="schedule">
+          <span class="icon">🎭</span>
+          <span>Serbest Zaman & Kronometre</span>
+        </button>
+        <button class="nav-item" data-view="budget">
+          <span class="icon">💴</span>
+          <span>Para Sayma & Banknot Görselleri</span>
+        </button>
+        <button class="nav-item" data-view="sos-contacts">
+          <span class="icon">🆘</span>
+          <span>Kaybolma & Destek Kişileri</span>
+        </button>
+        <button class="nav-item" data-view="survey-questions">
+          <span class="icon">📝</span>
+          <span>Öz Değerlendirme Soruları</span>
         </button>
 
         <div class="nav-section-title">Sistem</div>
@@ -142,10 +163,6 @@
 
         <div class="header-right">
           <!-- Hızlı İşlem Butonları -->
-          <button class="btn btn-outline" onclick="openNewStudentModal()">
-            <span>➕</span>
-            <span>Öğrenci Ekle</span>
-          </button>
           <button class="quick-action-btn" onclick="openNewRecipeModal()">
             <span>🍳</span>
             <span>Yeni Tarif Ekle</span>
@@ -167,88 +184,34 @@
         <section class="view-section active" id="view-overview">
           <div class="view-header">
             <div class="view-title-group">
-              <h2>Genel Bakış & Durum Raporu</h2>
-              <p>Öğrencilerin günlük anketleri, sınıf rutinleri ve Lezzet +1 mutfak tarifleri.</p>
+              <h2>Genel Bakış & Modül Özeti</h2>
+              <p>Haftalık takvim rutinleri, Lezzet +1 mutfak tarifleri, afet eğitimleri ve uygulama modülleri.</p>
             </div>
             <div>
-              <button class="btn btn-outline" onclick="openNewTaskModal()">🎯 Öğrenciye Görev Ata</button>
+              <button class="btn btn-outline" onclick="openNewTaskModal()">🎯 Yeni Görev Oluştur</button>
             </div>
           </div>
 
           <!-- İstatistik Kartları -->
           <div class="stats-grid" id="overviewStatsGrid"></div>
 
-          <!-- Son Gelen Anketler Tablosu -->
-          <div class="card-panel">
-            <div class="card-panel-header">
+          <!-- Hızlı Modül Erişim Kartları -->
+          <div class="card-panel" style="padding:22px;">
+            <div class="card-panel-header" style="margin-bottom:16px;">
               <div class="card-panel-title">
-                <span>📋</span>
-                <span>Son Gelen Değerlendirme Formları</span>
-              </div>
-              <button class="btn btn-outline" style="font-size:12px;" onclick="navigateTo('evaluations')">Tümünü Gör ➔</button>
-            </div>
-            <div style="overflow-x: auto;">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Öğrenci</th>
-                    <th>Form Türü</th>
-                    <th>Tarih & Saat</th>
-                    <th>Durum</th>
-                    <th>İşlem</th>
-                  </tr>
-                </thead>
-                <tbody id="overviewRecentFormsTable"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 2. GELEN ANKETLER (EVALUATIONS) -->
-        <section class="view-section" id="view-evaluations">
-          <div class="view-header">
-            <div class="view-title-group">
-              <h2>Gelen Günlük Anketler & Değerlendirmeler</h2>
-              <p>Çocukların doldurduğu 'Okul, İşyeri, Tüm Gün' formlarını inceleyin ve geri bildirim verin.</p>
-            </div>
-            <button class="btn btn-danger-outline" onclick="deleteAllEvaluations()" style="padding:10px 16px; font-weight:700;">
-              <span>🗑️</span>
-              <span>Tüm Eski Anketleri Temizle</span>
-            </button>
-          </div>
-
-          <div class="card-panel">
-            <div class="card-panel-header">
-              <div class="filter-group">
-                <input type="text" id="evalSearchInput" class="search-input" placeholder="Öğrenci ara...">
-                <select id="evalFilterType" class="filter-select">
-                  <option value="all">Tüm Form Türleri</option>
-                  <option value="okul">🏫 Okul Gözlem Formu</option>
-                  <option value="isyeri">💼 İşyeri & Staj Formu</option>
-                  <option value="tumGun">☀️ Tüm Gün Gözlem Formu</option>
-                </select>
-                <select id="evalFilterStatus" class="filter-select">
-                  <option value="all">Tüm Durumlar</option>
-                  <option value="pending">⏳ Bekleyenler</option>
-                  <option value="reviewed">✅ İncelenenler</option>
-                </select>
+                <span>🚀</span>
+                <span>Uygulama Modülleri Hızlı Yönetim</span>
               </div>
             </div>
-
-            <div style="overflow-x: auto;">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Öğrenci</th>
-                    <th>Form Başlığı</th>
-                    <th>Zaman</th>
-                    <th>Durum</th>
-                    <th>Öğretmen Notu</th>
-                    <th>İşlem</th>
-                  </tr>
-                </thead>
-                <tbody id="evaluationsTableBody"></tbody>
-              </table>
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px;">
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('recipes')">🍳 Mutfak & Tarifler (Lezzet +1)</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('calendar')">📅 Takvimim (Haftalık Tablo)</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('games-stories')">🎮 Oyun & Sosyal Öyküler</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('disaster')">🚨 Afet, Video & Sözlük</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('schedule')">🎭 Serbest Zaman & Kronometre</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('budget')">💰 Nakit & Kredi Kartı Defteri</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('sos-contacts')">🆘 Kaybolma & Destek Kişileri</button>
+              <button class="btn btn-outline" style="justify-content:flex-start; padding:14px;" onclick="navigateTo('survey-questions')">📝 Öz Değerlendirme Soruları</button>
             </div>
           </div>
         </section>
@@ -440,38 +403,6 @@
           <div class="cards-grid" id="tasksGrid"></div>
         </section>
 
-        <!-- 5. ÖĞRENCİLER (STUDENTS) -->
-        <section class="view-section" id="view-students">
-          <div class="view-header">
-            <div class="view-title-group">
-              <h2>Kayıtlı Öğrenciler & Gelişim Takibi</h2>
-              <p>Kurumdaki gerçek öğrencilerinizi ekleyin; yaş, teşhis, veli iletişim ve bütçe/kart harcama durumlarını yönetin.</p>
-            </div>
-            <button class="btn btn-primary" onclick="openNewStudentModal()">
-              <span>➕</span>
-              <span>Yeni Öğrenci Ekle</span>
-            </button>
-          </div>
-
-          <div class="cards-grid" id="studentsGrid"></div>
-        </section>
-
-        <!-- 6. ÖĞRETMENLER (TEACHERS) -->
-        <section class="view-section" id="view-teachers">
-          <div class="view-header">
-            <div class="view-title-group">
-              <h2>Öğretmenler & Terapist Kadrosu</h2>
-              <p>Kurumdaki uzmanlar ve sorumlu oldukları özel gereksinimli bireyler.</p>
-            </div>
-            <button class="btn btn-primary" onclick="openNewTeacherModal()">
-              <span>➕</span>
-              <span>Yeni Öğretmen Ekle</span>
-            </button>
-          </div>
-
-          <div class="cards-grid" id="teachersGrid"></div>
-        </section>
-
         <!-- 7. BULUT & FIREBASE -->
         <section class="view-section" id="view-cloud">
           <div class="view-header">
@@ -493,16 +424,205 @@
             </div>
 
             <div style="background:#f8fafc; border-radius:12px; padding:18px; margin-bottom:20px; font-family:monospace; font-size:13px; line-height:1.6;">
-              <div>📂 /students (Öğrenci profilleri, bütçe, kart limiti)</div>
-              <div>📂 /evaluations (Çocukların gönderdiği günlük formlar)</div>
+              <div>📂 /evaluations (Gönderilen günlük değerlendirme formları)</div>
               <div>📂 /kitchen_recipes (Lezzet +1 Kitabı ve Admin yeni tarifleri)</div>
-              <div>📂 /tasks (Çocuklara atanan görevler)</div>
+              <div>📂 /tasks (Uygulamaya atanan görevler)</div>
+              <div>📂 /app_modules (Oyunlar, Sosyal Öyküler, Afet Videoları/Sözlüğü, Bütçe, SOS, Takvim, Anket Soruları)</div>
             </div>
 
             <div style="display:flex; gap:12px;">
               <button class="btn btn-outline" onclick="resetToEmptyState()">🧹 Ekranı Temizle (Sıfırla)</button>
             </div>
           </div>
+        </section>
+
+        <!-- 8. OYUN & SOSYAL ÖYKÜLER YÖNETİMİ -->
+        <section class="view-section" id="view-games-stories">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>🎮 Oyunlar & Sosyal Öyküler Yönetimi</h2>
+              <p>Uygulamadaki Eğitici Mini Oyunları ve Resimli/Sesli Sosyal Öykü Kitaplarını buradan ekleyebilir, düzenleyebilir ve yönetebilirsiniz.</p>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-outline" onclick="openGameModal()">➕ Yeni Eğitici Oyun Ekle</button>
+              <button class="btn btn-primary" onclick="openSocialStoryModal()">📖 Yeni Sosyal Öykü Kitabı Ekle</button>
+            </div>
+          </div>
+
+          <div class="card-panel" style="padding:22px; margin-bottom:24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+              <h3 style="margin:0; font-size:17px; font-weight:700;">🕹️ 1. Eğitici Mini Oyunlar Listesi</h3>
+              <button class="btn btn-primary" style="font-size:12.5px;" onclick="openGameModal()">➕ Oyun Ekle</button>
+            </div>
+            <div class="cards-grid" id="adminGamesGrid"></div>
+          </div>
+
+          <div class="card-panel" style="padding:22px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+              <h3 style="margin:0; font-size:17px; font-weight:700;">📚 2. Sosyal Öykü Kitapları & Resimli Sayfalar</h3>
+              <button class="btn btn-primary" style="font-size:12.5px;" onclick="openSocialStoryModal()">➕ Yeni Sosyal Öykü Kitabı Ekle</button>
+            </div>
+            <div class="cards-grid" id="adminStoriesGrid"></div>
+          </div>
+        </section>
+
+        <!-- 9. AFET VE ACİL DURUM (VİDEO & SÖZLÜK) YÖNETİMİ -->
+        <section class="view-section" id="view-disaster">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>🚨 Afet ve Acil Durum (Eğitim Videoları, Kitaplar & Sözlük)</h2>
+              <p>Deprem, Yangın, Sel, Trafik Kazası ve Kaybolma eğitimlerinin videolarını bilgisayardan yükleyin, YouTube/AFAD linklerini ve sözlük terimlerini yönetin.</p>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-outline" onclick="openDisasterDictModal()">📖 Sözlüğe Terim Ekle</button>
+              <button class="btn btn-primary" onclick="openDisasterCourseModal()">🎬 Yeni Afet Eğitimi & Video Ekle</button>
+            </div>
+          </div>
+
+          <div class="card-panel" style="padding:22px; margin-bottom:24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+              <h3 style="margin:0; font-size:17px; font-weight:700;">🎬 1. Afet Eğitimleri, Videoları & Dijital Kitaplar</h3>
+              <button class="btn btn-primary" style="font-size:12.5px;" onclick="openDisasterCourseModal()">➕ Yeni Afet Eğitimi Ekle</button>
+            </div>
+            <div class="cards-grid" id="adminDisasterCoursesGrid"></div>
+          </div>
+
+          <div class="card-panel" style="padding:22px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+              <h3 style="margin:0; font-size:17px; font-weight:700;">📕 2. Resimli Afet Sözlüğü Terimleri</h3>
+              <button class="btn btn-primary" style="font-size:12.5px;" onclick="openDisasterDictModal()">➕ Yeni Terim Ekle</button>
+            </div>
+            <div class="cards-grid" id="adminDisasterDictGrid"></div>
+          </div>
+        </section>
+
+        <!-- 10A. TAKVİMİM (HAFTALIK PLAN TABLOSU, EKRAN YAZILARI & 29 ETKİNLİK YÖNETİMİ) -->
+        <section class="view-section" id="view-calendar">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>📅 Takvimim (Haftalık Plan Tablosu & Ekran Yazıları Yönetimi)</h2>
+              <p>Mobil uygulamadaki Takvimim ekranının birebir aynısıdır. Tablo kutularına tıklayarak görev ekleyebilir, takvim ekranındaki tüm başlık/sütun yazılarını değiştirebilir ve 29 etkinlik havuzunu düzenleyebilirsiniz.</p>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-outline" onclick="openCalendarTextsModal()">✏️ Takvim Ekranı Yazılarını Değiştir</button>
+              <button class="btn btn-primary" onclick="openCalendarActivityModal()">➕ Takvime Yeni Etkinlik Ekle</button>
+            </div>
+          </div>
+
+          <!-- 1. HAFTALIK PLAN TABLOSU (MOBİL UYGULAMA BİREBİR EKRANI) -->
+          <div class="card-panel" style="padding:22px; margin-bottom:24px;">
+            <div id="adminCalendarScreenContainer"></div>
+          </div>
+
+          <!-- 2. TAKVİM EKRANI YAZILARI, SÜTUN BAŞLIKLARI VE SABİT ÖĞÜN METİNLERİ -->
+          <div class="card-panel" style="padding:22px; margin-bottom:24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+              <div>
+                <h3 style="margin:0; font-size:17px; font-weight:700;">📝 Takvim Ekranı Yazıları, Sütun Başlıkları & Öğün Metinleri</h3>
+                <p style="margin:4px 0 0; font-size:12.5px; color:#64748b;">Uygulamadaki Takvim ekranında görünen başlıkları, ipucu metnini, 5 zaman dilimi adını ve kilitli yemek kutusu yazılarını buradan değiştirip kaydedebilirsiniz.</p>
+              </div>
+              <button class="btn btn-primary" style="font-size:12.5px;" onclick="saveCalendarTextsFromInline()">💾 Ekran Yazılarını Kaydet & Uygulamaya Gönder</button>
+            </div>
+            <div id="adminCalendarTextsForm"></div>
+          </div>
+
+          <!-- 3. TAKVİMDE SEÇİLEBİLEN 29 ETKİNLİK HAVUZU (EĞ, İŞ, KG, SĞ, EV, SZ) -->
+          <div class="card-panel" style="padding:22px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+              <div>
+                <h3 style="margin:0; font-size:17px; font-weight:700;">🗂️ Takvimde Seçilebilen Etkinlik Havuzu (EĞ, İŞ, KG, SĞ, EV, SZ)</h3>
+                <p style="margin:4px 0 0; font-size:12.5px; color:#64748b;">Öğrencinin takvim kutusuna dokunduğunda seçtiği etkinliklerin yazılarını, emojilerini ve kategorilerini buradan düzenleyebilirsiniz.</p>
+              </div>
+              <button class="btn btn-primary" style="font-size:12.5px;" onclick="openCalendarActivityModal()">➕ Yeni Etkinlik Ekle</button>
+            </div>
+            <div id="adminCalendarActivitiesGrid"></div>
+          </div>
+        </section>
+
+        <!-- 10B. SERBEST ZAMAN PLANI (13 ADIM) & GÖRSEL KRONOMETRE YÖNETİMİ -->
+        <section class="view-section" id="view-schedule">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>🎭 Serbest Zaman Planı (13 Adım) & Görsel Kronometre</h2>
+              <p>Öğrencilerin 13 adımlı serbest zaman planlama sorularını ve görsel kronometre süre şablonlarını buradan yönetin.</p>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-outline" onclick="openScheduleItemModal('freetime')">➕ Serbest Zaman Planlama Adımı Ekle</button>
+              <button class="btn btn-primary" onclick="openScheduleItemModal('timer')">⏱️ Kronometre Süresi Ekle</button>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap:22px;">
+            <div class="card-panel" style="padding:20px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <h3 style="margin:0; font-size:16px; font-weight:700;">🎨 Serbest Zaman Planı (13 Planlama Sorusu)</h3>
+                <button class="btn btn-outline" style="font-size:12px; padding:6px 10px;" onclick="openScheduleItemModal('freetime')">➕ Ekle</button>
+              </div>
+              <div id="adminFreeTimeList"></div>
+            </div>
+
+            <div class="card-panel" style="padding:20px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <h3 style="margin:0; font-size:16px; font-weight:700;">⏱️ Görsel Kronometre Şablonları</h3>
+                <button class="btn btn-outline" style="font-size:12px; padding:6px 10px;" onclick="openScheduleItemModal('timer')">➕ Ekle</button>
+              </div>
+              <div id="adminTimersList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 11. PARA SAYMA & BANKNOT / MADENİ PARA GÖRSELLERİ YÖNETİMİ -->
+        <section class="view-section" id="view-budget">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>💴 Para Sayma (Banknot & Madeni Para Görselleri Yönetimi)</h2>
+              <p>Uygulamadaki Para Sayma (Nakit Para Defteri) ekranında yer alan kağıt banknot ve madeni paraların gerçek görsellerini değiştirin veya yeni para görseli ekleyin.</p>
+            </div>
+            <button class="btn btn-primary" onclick="openDenominationModal()">➕ Yeni Para / Banknot Görseli Ekle</button>
+          </div>
+
+          <div id="adminBudgetContent"></div>
+        </section>
+
+        <!-- 12. KAYBOLMA (SOS) & DESTEK KİŞİLERİM YÖNETİMİ -->
+        <section class="view-section" id="view-sos-contacts">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>🆘 Kaybolma (SOS) Mesaj Şablonu & Gizlilik Ayarları</h2>
+              <p>Kullanıcıların aile/veli telefon numaraları ve ev adresleri KVKK gereği yalnızca kendi telefonlarında tutulur. Buradan genel SOS WhatsApp mesaj şablonunu yönetebilirsiniz.</p>
+            </div>
+          </div>
+
+          <div id="adminSosContactsContent"></div>
+        </section>
+
+        <!-- 13. ÖZ DEĞERLENDİRME SORU HAVUZU YÖNETİMİ -->
+        <section class="view-section" id="view-survey-questions">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>📝 Kendini Değerlendirme (İşyeri, Okul, Tüm Gün) Soru Havuzu</h2>
+              <p>Uygulamada öğrencinin sesli veya dokunmatik yanıtladığı değerlendirme sorularını inceleyin, düzenleyin veya yeni soru ekleyin.</p>
+            </div>
+            <button class="btn btn-primary" onclick="openSurveyQuestionModal()">➕ Yeni Anket Sorusu Ekle</button>
+          </div>
+
+          <div id="adminSurveyQuestionsContent"></div>
+        </section>
+
+        <!-- 14. ANKET & ANONİM KULLANIM ANALİZİ (MAKALE VERİLERİ - KVKK UYUMLU) -->
+        <section class="view-section" id="view-research-analytics">
+          <div class="view-header">
+            <div class="view-title-group">
+              <h2>📈 Anket & Anonim Uygulama Kullanım Analizi (Makale Verileri)</h2>
+              <p>Uygulamayı kullanan öğrencilerin isimleri tutulmadan (Katılımcı #1, Katılımcı #2...) hangi bölümde ne kadar süre kaldıkları ve kaç kez girdikleri burada toplanır.</p>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-outline" onclick="exportResearchAnalyticsCsv()">📥 Makale Verilerini İndir (Excel / CSV)</button>
+              <button class="btn btn-danger-outline" onclick="clearResearchAnalyticsData()">🧹 Verileri Sıfırla</button>
+            </div>
+          </div>
+
+          <div id="adminResearchAnalyticsContent"></div>
         </section>
       </main>
     </div>
@@ -512,156 +632,17 @@
        MODALLAR
        ============================================================ -->
 
-  <!-- 1. YENİ ÖĞRENCİ EKLEME MODALI -->
-  <div class="modal-overlay" id="studentModal">
-    <div class="modal-window">
-      <div class="modal-header">
-        <h3>➕ Yeni Öğrenci Ekle</h3>
-        <button class="modal-close-btn" onclick="closeStudentModal()">&times;</button>
-      </div>
-
-      <div class="modal-content">
-        <div style="margin-bottom:12px;">
-          <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Öğrenci Adı Soyadı:</label>
-          <input type="text" id="studentName" class="search-input" style="width:100%;" placeholder="Örn: Ali Yılmaz">
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 2fr; gap:12px; margin-bottom:12px;">
-          <div>
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Yaşı:</label>
-            <input type="number" id="studentAge" class="search-input" style="width:100%;" placeholder="14">
-          </div>
-          <div>
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Özel Durum / Teşhis:</label>
-            <input type="text" id="studentDiagnosis" class="search-input" style="width:100%;" placeholder="Örn: Otizm Spektrum, Down Sendromu">
-          </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
-          <div>
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Veli Adı:</label>
-            <input type="text" id="studentParentName" class="search-input" style="width:100%;" placeholder="Örn: Ayşe Demir (Anne)">
-          </div>
-          <div>
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Veli Telefonu:</label>
-            <input type="text" id="studentParentPhone" class="search-input" style="width:100%;" placeholder="05XX XXX XX XX">
-          </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
-
-        </div>
-
-        <div>
-          <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Sorumlu Öğretmen:</label>
-          <select id="studentTeacherSelect" class="filter-select" style="width:100%;"></select>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button class="btn btn-outline" onclick="closeStudentModal()">İptal</button>
-        <button class="btn btn-primary" onclick="saveStudentForm()">💾 Öğrenciyi Kaydet</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 2. YENİ ÖĞRETMEN EKLEME MODALI -->
-  <div class="modal-overlay" id="teacherModal">
-    <div class="modal-window">
-      <div class="modal-header">
-        <h3>➕ Yeni Öğretmen / Terapist Ekle</h3>
-        <button class="modal-close-btn" onclick="closeTeacherModal()">&times;</button>
-      </div>
-
-      <div class="modal-content">
-        <div style="margin-bottom:12px;">
-          <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Öğretmen Adı Soyadı:</label>
-          <input type="text" id="teacherName" class="search-input" style="width:100%;" placeholder="Örn: Ahmet Yılmaz">
-        </div>
-
-        <div style="margin-bottom:12px;">
-          <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Unvan / Branş:</label>
-          <input type="text" id="teacherTitle" class="search-input" style="width:100%;" value="Özel Eğitim Uzmanı">
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-          <div>
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Telefon:</label>
-            <input type="text" id="teacherPhone" class="search-input" style="width:100%;" placeholder="05XX XXX XX XX">
-          </div>
-          <div>
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">E-Posta:</label>
-            <input type="email" id="teacherEmail" class="search-input" style="width:100%;" placeholder="ogretmen@ozelapp.com">
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button class="btn btn-outline" onclick="closeTeacherModal()">İptal</button>
-        <button class="btn btn-primary" onclick="saveTeacherForm()">💾 Öğretmeni Kaydet</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 3. ANKET İNCELEME & DEĞERLENDİRME MODALI -->
-  <div class="modal-overlay" id="reviewModal">
-    <div class="modal-window large">
-      <div class="modal-header">
-        <div>
-          <h3 id="modalStudentName">Öğrenci Adı</h3>
-          <p id="modalFormTitle" style="font-size:13px; color:#64748b;">Değerlendirme Formu</p>
-        </div>
-        <button class="modal-close-btn" onclick="closeReviewModal()">&times;</button>
-      </div>
-
-      <div class="modal-content">
-        <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; padding:10px 16px; border-radius:8px; margin-bottom:16px;">
-          <span id="modalFormDate" style="font-size:13px; font-weight:600; color:#334155;">Tarih</span>
-          <span class="status-badge published" id="modalFormMood">Duygu</span>
-        </div>
-
-        <h4 style="font-size:14px; margin-bottom:10px; color:#475569;">Çocuğun Verdiği Yanıtlar:</h4>
-        <div class="eval-qa-list" id="modalQaList"></div>
-
-        <div style="border-top:1px solid #e2e8f0; padding-top:16px;">
-          <label style="font-size:14px; font-weight:700; display:block; margin-bottom:6px;">
-            🎓 Öğretmen / Terapist Değerlendirme Notu:
-          </label>
-          <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
-            <button class="btn btn-outline" style="font-size:11px; padding:4px 8px;" onclick="quickInsertNote('Harikasın! 🌟')">🌟 Harikasın</button>
-            <button class="btn btn-outline" style="font-size:11px; padding:4px 8px;" onclick="quickInsertNote('Tebrikler çok iyi çaba 👏')">👏 Tebrikler</button>
-            <button class="btn btn-outline" style="font-size:11px; padding:4px 8px;" onclick="quickInsertNote('Yarın derste bu adımı tekrar edelim 📚')">📚 Yarın Tekrar Edelim</button>
-          </div>
-          <textarea id="modalTeacherNote" rows="3" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; font-family:var(--font-body); font-size:14px; outline:none;" placeholder="Öğrenciye ve veliye iletilecek notu yazın..."></textarea>
-        </div>
-      </div>
-
-      <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-        <button class="btn btn-danger-outline" onclick="deleteActiveReviewForm()">🗑️ Bu Anketi Sil</button>
-        <div style="display:flex; gap:10px;">
-          <button class="btn btn-outline" onclick="copyReportForParent()">📲 Veliye WhatsApp Raporu Kopyala</button>
-          <button class="btn btn-success" onclick="saveFormReview()">💾 İncelendi Olarak Kaydet</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- 4. YENİ TARİF EKLEME ARTIK TAM EKRAN (#view-recipe-editor) OLARAK ÇALIŞMAKTADIR -->
 
   <!-- 5. YENİ GÖREV ATAMA MODALI -->
   <div class="modal-overlay" id="taskModal">
     <div class="modal-window">
       <div class="modal-header">
-        <h3>🎯 Öğrenciye Görev / Ödev Ata</h3>
+        <h3>🎯 Yeni Görev / Ödev Oluştur</h3>
         <button class="modal-close-btn" onclick="closeTaskModal()">&times;</button>
       </div>
 
       <div class="modal-content">
-        <div style="margin-bottom:14px;">
-          <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Öğrenci Seçin:</label>
-          <select id="taskStudentSelect" class="filter-select" style="width:100%;"></select>
-        </div>
-
         <div style="margin-bottom:14px;">
           <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Görev Başlığı:</label>
           <input type="text" id="taskTitle" class="search-input" style="width:100%;" placeholder="Örn: Akşam dişlerini fırçala">
@@ -748,6 +729,21 @@
     </div>
   </div>
 
+  <!-- 7. TÜM UYGULAMA MODÜLLERİ İÇİN DİNAMİK YÖNETİM / DÜZENLEME MODALI -->
+  <div class="modal-overlay" id="dynamicModuleModal">
+    <div class="modal-window large" style="max-width:740px;">
+      <div class="modal-header">
+        <h3 id="dynamicModalTitle">Modül İçeriği Düzenle</h3>
+        <button class="modal-close-btn" onclick="closeDynamicModuleModal()">&times;</button>
+      </div>
+      <div class="modal-content" id="dynamicModalBody" style="max-height:72vh; overflow-y:auto;"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeDynamicModuleModal()">İptal</button>
+        <button class="btn btn-primary" id="dynamicModalSaveBtn">💾 Kaydet ve Senkronize Et</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST BİLDİRİM -->
   <div id="toastNotification" style="position:fixed; bottom:24px; right:24px; background:#0f172a; color:#fff; padding:14px 20px; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,0.2); display:flex; align-items:center; gap:12px; z-index:9999; transform:translateY(100px); opacity:0; transition:all 0.3s cubic-bezier(0.16, 1, 0.3, 1);">
     <div style="font-size:24px;">🔔</div>
@@ -767,7 +763,7 @@
   <!-- Firebase SDKs -->
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-  <script src="js/data-service.js?v=20261112_2"></script>
-  <script src="js/app.js?v=20261112_2"></script>
+  <script src="js/data-service.js?v=20261126_7"></script>
+  <script src="js/app.js?v=20261126_7"></script>
 </body>
 </html>

@@ -74,6 +74,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
         _isLoading = false;
       });
     }
+    // Arka planda (ekranı hiç bekletmeden) panel senkronizasyonunu yap
+    RoutineCalendarService.syncWithRemoteInBackground(_currentMonday, data).then((changed) {
+      if (changed && mounted) {
+        setState(() {});
+      }
+    });
   }
 
   Future<void> _changeWeek(int delta) async {
@@ -162,9 +168,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
             Expanded(
               child: ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                itemCount: CalendarActivity.predefinedActivities.length,
+                itemCount: RoutineCalendarService.activeActivities.length,
                 itemBuilder: (_, idx) {
-                  final act = CalendarActivity.predefinedActivities[idx];
+                  final act = RoutineCalendarService.activeActivities[idx];
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     decoration: BoxDecoration(
@@ -363,16 +369,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Row(
+        title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.calendar_month_rounded, color: AppColors.buttonIndigo),
-            SizedBox(width: 6),
+            const Icon(Icons.calendar_month_rounded, color: AppColors.buttonIndigo),
+            const SizedBox(width: 6),
             Flexible(
               child: Text(
-                'Takvimim',
+                RoutineCalendarService.calendarTexts['screenTitle'] ?? 'Takvimim',
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
+                style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
               ),
             ),
           ],
@@ -430,7 +436,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                _viewMode == CalendarViewMode.table ? 'HAFTALIK PLAN TABLOSU' : 'GÜNLÜK DETAY PLANI',
+                                _viewMode == CalendarViewMode.table
+                                    ? (RoutineCalendarService.calendarTexts['tableSubtitle'] ?? 'HAFTALIK PLAN TABLOSU')
+                                    : (RoutineCalendarService.calendarTexts['dailySubtitle'] ?? 'GÜNLÜK DETAY PLANI'),
                                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.buttonIndigo, letterSpacing: 0.8),
                               ),
                               const SizedBox(width: 4),
@@ -511,10 +519,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
             children: [
               const Icon(Icons.touch_app_rounded, size: 16, color: Color(0xFF64748B)),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Haftalık Tablo: Kutuya dokunarak görevleri görebilir veya ekleyebilirsin (Maks. 3)',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                  RoutineCalendarService.calendarTexts['helperText'] ??
+                      'Haftalık Tablo: Kutuya dokunarak görevleri görebilir veya ekleyebilirsin (Maks. 3)',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
                 ),
               ),
               TextButton(
@@ -562,12 +571,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     TableRow(
                       decoration: const BoxDecoration(color: Color(0xFFF1F5F9)),
                       children: [
-                        _buildTableHeaderCell('HAFTANIN\nGÜNLERİ', Icons.calendar_today_rounded, const Color(0xFF334155)),
-                        _buildTableHeaderCell('1. ÖĞLE\nÖNCESİ', Icons.wb_sunny_rounded, const Color(0xFFF59E0B)),
-                        _buildTableHeaderCell('2. ÖĞLE\nYEMEĞİ', Icons.restaurant_rounded, const Color(0xFFF97316), isLocked: true),
-                        _buildTableHeaderCell('3. ÖĞLE\nSONRASI', Icons.wb_twilight_rounded, const Color(0xFF3B82F6)),
-                        _buildTableHeaderCell('4. AKŞAM\nYEMEĞİ', Icons.dinner_dining_rounded, const Color(0xFF10B981), isLocked: true),
-                        _buildTableHeaderCell('5. AKŞAM\nSONRASI', Icons.nightlight_round, const Color(0xFF6366F1)),
+                        _buildTableHeaderCell(RoutineCalendarService.calendarTexts['col0Header'] ?? 'HAFTANIN\nGÜNLERİ', Icons.calendar_today_rounded, const Color(0xFF334155)),
+                        _buildTableHeaderCell(RoutineCalendarService.calendarTexts['col1Header'] ?? '1. ÖĞLE\nÖNCESİ', Icons.wb_sunny_rounded, const Color(0xFFF59E0B)),
+                        _buildTableHeaderCell(RoutineCalendarService.calendarTexts['col2Header'] ?? '2. ÖĞLE\nYEMEĞİ', Icons.restaurant_rounded, const Color(0xFFF97316), isLocked: true),
+                        _buildTableHeaderCell(RoutineCalendarService.calendarTexts['col3Header'] ?? '3. ÖĞLE\nSONRASI', Icons.wb_twilight_rounded, const Color(0xFF3B82F6)),
+                        _buildTableHeaderCell(RoutineCalendarService.calendarTexts['col4Header'] ?? '4. AKŞAM\nYEMEĞİ', Icons.dinner_dining_rounded, const Color(0xFF10B981), isLocked: true),
+                        _buildTableHeaderCell(RoutineCalendarService.calendarTexts['col5Header'] ?? '5. AKŞAM\nSONRASI', Icons.nightlight_round, const Color(0xFF6366F1)),
                       ],
                     ),
 
@@ -621,13 +630,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
                           _buildTableSlotCell(dIdx, 0),
 
                           // 2. Slot: Öğle Yemeği (Otomatik Dolu & Kilitli)
-                          _buildTableMealCell('Öğle Yemeği 🍲', '🍲', const Color(0xFFF97316)),
+                          _buildTableMealCell(
+                            RoutineCalendarService.calendarTexts['slot1Title'] ?? 'Öğle Yemeği 🍲',
+                            '🍲',
+                            const Color(0xFFF97316),
+                          ),
 
                           // 3. Slot: Öğle Sonrası
                           _buildTableSlotCell(dIdx, 2),
 
                           // 4. Slot: Akşam Yemeği (Otomatik Dolu & Kilitli)
-                          _buildTableMealCell('Akşam Yemeği 🥗', '🥗', const Color(0xFF10B981)),
+                          _buildTableMealCell(
+                            RoutineCalendarService.calendarTexts['slot3Title'] ?? 'Akşam Yemeği 🥗',
+                            '🥗',
+                            const Color(0xFF10B981),
+                          ),
 
                           // 5. Slot: Akşam Sonrası
                           _buildTableSlotCell(dIdx, 4),
@@ -664,7 +681,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
               margin: const EdgeInsets.only(top: 3),
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
-              child: const Text('KİLİTLİ', style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold)),
+              child: Text(
+                RoutineCalendarService.calendarTexts['lockedBadgeText'] ?? 'KİLİTLİ',
+                style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
+              ),
             ),
         ],
       ),
@@ -755,7 +775,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 children: [
                   Icon(Icons.lock_rounded, size: 11, color: color),
                   const SizedBox(width: 2),
-                  Text('SABİT', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color)),
+                  Text(
+                    RoutineCalendarService.calendarTexts['fixedCellText'] ?? 'SABİT',
+                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color),
+                  ),
                 ],
               ),
             ],
@@ -859,12 +882,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
               _buildEditableSlotCard(
                 dayIndex: _selectedDayIndex,
                 slotIndex: 0,
-                title: '1. Öğle Yemeğinden Önce',
+                title: '1. ${RoutineCalendarService.calendarTexts['slot0Title'] ?? 'Öğle Yemeğinden Önce'}',
                 icon: Icons.wb_sunny_rounded,
                 color: const Color(0xFFF59E0B),
               ),
               _buildMealLockedSlotCard(
-                title: '2. Öğle Yemeği',
+                title: '2. ${RoutineCalendarService.calendarTexts['slot1Title'] ?? 'Öğle Yemeği'}',
                 subtitle: 'Otomatik dolu ve kilitli zaman dilimi',
                 imageEmoji: '🍲',
                 color: const Color(0xFFF97316),
@@ -872,12 +895,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
               _buildEditableSlotCard(
                 dayIndex: _selectedDayIndex,
                 slotIndex: 2,
-                title: '3. Öğle Yemeğinden Sonra',
+                title: '3. ${RoutineCalendarService.calendarTexts['slot2Title'] ?? 'Öğle Yemeğinden Sonra'}',
                 icon: Icons.wb_twilight_rounded,
                 color: const Color(0xFF3B82F6),
               ),
               _buildMealLockedSlotCard(
-                title: '4. Akşam Yemeği',
+                title: '4. ${RoutineCalendarService.calendarTexts['slot3Title'] ?? 'Akşam Yemeği'}',
                 subtitle: 'Otomatik dolu ve kilitli zaman dilimi',
                 imageEmoji: '🥗',
                 color: const Color(0xFF10B981),
@@ -885,7 +908,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               _buildEditableSlotCard(
                 dayIndex: _selectedDayIndex,
                 slotIndex: 4,
-                title: '5. Akşam Yemeğinden Sonra',
+                title: '5. ${RoutineCalendarService.calendarTexts['slot4Title'] ?? 'Akşam Yemeğinden Sonra'}',
                 icon: Icons.nightlight_round,
                 color: const Color(0xFF6366F1),
               ),

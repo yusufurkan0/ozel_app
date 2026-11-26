@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
 import 'social_story_library_screen.dart';
 
@@ -53,6 +55,40 @@ class _GamesSocialStoriesScreenState extends State<GamesSocialStoriesScreen>
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
     _initTts();
+    _loadRemoteGames();
+  }
+
+  Future<void> _loadRemoteGames() async {
+    try {
+      final remote = await TeacherSyncService.instance.fetchAppModule('games');
+      if (remote is List) {
+        final updated = <Map<String, dynamic>>[];
+        for (final g in remote) {
+          if (g is Map) {
+            if (g['isActive'] == false) continue;
+            final title = g['title']?.toString() ?? '';
+            if (title.isEmpty) continue;
+            final hex = (g['color']?.toString() ?? '#4f46e5').replaceAll('#', '');
+            final colVal = int.tryParse('FF$hex', radix: 16) ?? 0xFF4F46E5;
+            updated.add({
+              'title': title,
+              'desc': g['desc']?.toString() ?? '',
+              'icon': Icons.sports_esports_rounded,
+              'color': Color(colVal),
+              'tag': g['tag']?.toString() ?? 'Eğitici Oyun',
+              'targetUrl': g['targetUrl']?.toString() ?? '',
+            });
+          }
+        }
+        if (mounted) {
+          setState(() {
+            _games
+              ..clear()
+              ..addAll(updated);
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   void _initTts() async {
@@ -110,7 +146,16 @@ class _GamesSocialStoriesScreenState extends State<GamesSocialStoriesScreen>
               backgroundColor: game['color'] as Color,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final targetUrl = game['targetUrl']?.toString() ?? '';
+              if (targetUrl.isNotEmpty) {
+                try {
+                  final uri = Uri.parse(targetUrl);
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                } catch (_) {}
+              }
+            },
             child: const Text('Oyna'),
           ),
         ],
@@ -165,7 +210,38 @@ class _GamesSocialStoriesScreenState extends State<GamesSocialStoriesScreen>
           const SocialStoryLibraryScreen(type: 'social_story', isEmbedded: true),
 
           // ─── 2. Eğitici Mini Oyunlar Listesi ───
-          ListView.builder(
+          _games.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 92,
+                          height: 92,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.sports_esports_rounded, size: 48, color: Color(0xFF4F46E5)),
+                        ),
+                        const SizedBox(height: 18),
+                        const Text(
+                          'Henüz Eğitici Oyun Eklenmedi',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19, color: Color(0xFF1E293B)),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Yönetim panelinden yeni eğitici oyunlar eklediğinizde burada görüntülenecektir.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 14, color: Color(0xFF64748B)),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: _games.length,
             itemBuilder: (context, index) {

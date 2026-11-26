@@ -593,4 +593,107 @@ class TeacherSyncService {
     }
     return recipes;
   }
+
+  /// Yönetim Panelinden güncellenen herhangi bir modül verisini (surveyQuestions, disasterCourses,
+  /// disasterDictionary, games, socialStories, sosAndContacts, budgetSettings, scheduleAndTimer) getirir.
+  Future<dynamic> fetchAppModule(String sectionKey, {http.Client? client}) async {
+    final httpClient = client ?? http.Client();
+    try {
+      // 1. Firebase Firestore Bulutundan çek
+      try {
+        final uri = _firestoreDocUri('app_modules', sectionKey);
+        final resp = await httpClient.get(uri).timeout(const Duration(seconds: 4));
+        if (resp.statusCode == 200) {
+          final doc = jsonDecode(resp.body) as Map<String, dynamic>;
+          final rawFields = doc['fields'] as Map<String, dynamic>? ?? {};
+          final decoded = _decodeFirestoreFields(rawFields);
+          if (decoded['jsonData'] != null && decoded['jsonData'].toString().isNotEmpty) {
+            return jsonDecode(decoded['jsonData'].toString());
+          }
+          if (decoded['data'] != null) {
+            return decoded['data'];
+          }
+        }
+      } catch (e) {
+        debugPrint('TeacherSyncService fetchAppModule Firestore ($sectionKey) hatası: $e');
+      }
+
+      // 2. Yerel sunucudan (/api/app-modules) çek (Hızlı 700ms zaman aşımı, uygulama beklemez)
+      final urls = await _getCandidateUrls();
+      for (final baseUrl in urls) {
+        try {
+          final uri = Uri.parse('$baseUrl/api/app-modules');
+          final resp = await httpClient.get(uri).timeout(const Duration(milliseconds: 700));
+          if (resp.statusCode == 200) {
+            final allMods = jsonDecode(resp.body) as Map<String, dynamic>? ?? {};
+            if (allMods.containsKey(sectionKey)) {
+              return allMods[sectionKey];
+            }
+            break;
+          }
+        } catch (_) {}
+      }
+    } finally {
+      if (client == null) {
+        httpClient.close();
+      }
+    }
+    return null;
+  }
+
+  /// Mobil uygulamada güncellenen bir modül verisini (örn: Destek Kişileri, SOS, Sosyal Öykü, Bütçe)
+  /// anında Yönetim Paneline ve Firebase Bulutuna senkronize eder.
+  Future<bool> saveAppModule(String sectionKey, dynamic sectionData, {http.Client? client}) async {
+    final httpClient = client ?? http.Client();
+    bool anySuccess = false;
+    final jsonStr = jsonEncode(sectionData);
+    final updatedIso = DateTime.now().toIso8601String();
+
+    try {
+      // 1. Firebase Firestore Bulutuna kaydet
+      try {
+        final uri = _firestoreDocUri('app_modules', sectionKey);
+        final body = jsonEncode({
+          'fields': {
+            'section': {'stringValue': sectionKey},
+            'jsonData': {'stringValue': jsonStr},
+            'updatedAt': {'stringValue': updatedIso},
+          }
+        });
+        final resp = await httpClient
+            .patch(uri, headers: {'Content-Type': 'application/json'}, body: body)
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode == 200) {
+          anySuccess = true;
+        }
+      } catch (e) {
+        debugPrint('TeacherSyncService saveAppModule Firestore ($sectionKey) hatası: $e');
+      }
+
+      // 2. Yerel sunucuya (/api/app-modules) kaydet
+      final urls = await _getCandidateUrls();
+      final localBody = jsonEncode({'section': sectionKey, 'data': sectionData});
+      for (final baseUrl in urls) {
+        try {
+          final uri = Uri.parse('$baseUrl/api/app-modules');
+          final resp = await httpClient
+              .post(
+                uri,
+                headers: {'Content-Type': 'application/json; charset=utf-8'},
+                body: localBody,
+              )
+              .timeout(const Duration(seconds: 3));
+          if (resp.statusCode == 200) {
+            anySuccess = true;
+            break;
+          }
+        } catch (_) {}
+      }
+    } finally {
+      if (client == null) {
+        httpClient.close();
+      }
+    }
+    return anySuccess;
+  }
 }

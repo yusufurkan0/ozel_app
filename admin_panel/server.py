@@ -161,6 +161,8 @@ class LiveSyncHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(json.dumps(db.get("recipes", []), ensure_ascii=False).encode("utf-8"))
             elif path == "/api/tasks":
                 self.wfile.write(json.dumps(db.get("tasks", []), ensure_ascii=False).encode("utf-8"))
+            elif path == "/api/app-modules":
+                self.wfile.write(json.dumps(db.get("appModules", {}), ensure_ascii=False).encode("utf-8"))
             else:
                 self.wfile.write(json.dumps({"error": "Not found"}).encode("utf-8"))
             return
@@ -381,6 +383,17 @@ class LiveSyncHandler(SimpleHTTPRequestHandler):
             save_database(db)
             broadcast_event("task_deleted", {"id": target_id})
             self.wfile.write(json.dumps({"success": True, "id": target_id}, ensure_ascii=False).encode("utf-8"))
+
+        elif path == "/api/app-modules":
+            section = payload.get("section")
+            data_val = payload.get("data")
+            if section:
+                db.setdefault("appModules", {})[section] = data_val
+            elif isinstance(payload, dict):
+                db.setdefault("appModules", {}).update(payload)
+            save_database(db)
+            broadcast_event("app_modules_updated", db.get("appModules", {}))
+            self.wfile.write(json.dumps({"success": True, "appModules": db.get("appModules", {})}, ensure_ascii=False).encode("utf-8"))
 
         else:
             self.wfile.write(json.dumps({"error": "Unknown POST route"}).encode("utf-8"))

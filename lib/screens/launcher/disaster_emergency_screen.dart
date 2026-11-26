@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../data/disaster_dictionary_data.dart';
+import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
 
 class DisasterEmergencyScreen extends StatefulWidget {
@@ -264,11 +265,90 @@ class _DisasterEmergencyScreenState extends State<DisasterEmergencyScreen> with 
     ),
   ];
 
+  List<DisasterTerm>? _remoteTerms;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _initTts();
+    _loadRemoteDisasterModules();
+  }
+
+  Future<void> _loadRemoteDisasterModules() async {
+    try {
+      final remoteCourses = await TeacherSyncService.instance.fetchAppModule('disasterCourses');
+      if (remoteCourses is List && remoteCourses.isNotEmpty) {
+        final updated = <DisasterCourse>[];
+        for (final item in remoteCourses) {
+          if (item is Map) {
+            final cid = item['id']?.toString() ?? 'custom';
+            final existing = _courses.cast<DisasterCourse?>().firstWhere(
+                  (c) => c?.id == cid,
+                  orElse: () => null,
+                );
+            final rawPages = item['bookPages'];
+            final pages = <DisasterBookPage>[];
+            if (rawPages is List && rawPages.isNotEmpty) {
+              for (int i = 0; i < rawPages.length; i++) {
+                final p = rawPages[i];
+                if (p is Map) {
+                  pages.add(DisasterBookPage(
+                    pageNumber: int.tryParse(p['pageNumber']?.toString() ?? '') ?? (i + 1),
+                    title: p['title']?.toString() ?? '',
+                    text: p['text']?.toString() ?? '',
+                    imageAsset: p['imageAsset']?.toString() ?? 'assets/images/disaster_dict/page_7_img_1.png',
+                    tip: p['tip']?.toString() ?? '',
+                  ));
+                }
+              }
+            }
+            final uploadedVid = item['uploadedVideoUrl']?.toString() ?? '';
+            final ytUrl = item['youtubeUrl']?.toString() ?? existing?.youtubeUrl ?? '';
+            updated.add(DisasterCourse(
+              id: cid,
+              title: item['title']?.toString() ?? existing?.title ?? 'Afet Eğitimi',
+              shortTitle: item['shortTitle']?.toString() ?? existing?.shortTitle ?? 'AFET',
+              description: item['description']?.toString() ?? existing?.description ?? '',
+              icon: existing?.icon ?? Icons.health_and_safety_rounded,
+              color: existing?.color ?? const Color(0xFFEA580C),
+              moodleUrl: item['moodleUrl']?.toString() ?? existing?.moodleUrl ?? '',
+              youtubeUrl: (uploadedVid.isNotEmpty && !uploadedVid.startsWith('data:')) ? uploadedVid : ytUrl,
+              bookPages: pages.isNotEmpty ? pages : (existing?.bookPages ?? []),
+            ));
+          }
+        }
+        if (updated.isNotEmpty && mounted) {
+          setState(() {
+            _courses
+              ..clear()
+              ..addAll(updated);
+          });
+        }
+      }
+
+      final remoteDict = await TeacherSyncService.instance.fetchAppModule('disasterDictionary');
+      if (remoteDict is List && remoteDict.isNotEmpty) {
+        final terms = <DisasterTerm>[];
+        for (final d in remoteDict) {
+          if (d is Map) {
+            final tTitle = d['title']?.toString() ?? '';
+            if (tTitle.isEmpty) continue;
+            terms.add(DisasterTerm(
+              id: d['id']?.toString() ?? 'term_${terms.length}',
+              title: tTitle,
+              category: d['category']?.toString() ?? 'GENEL TERİMLER',
+              definition: d['definition']?.toString() ?? '',
+              imageAsset: d['imageAsset']?.toString() ?? 'assets/images/disaster_dict/page_17_img_1.png',
+              firstLetter: d['firstLetter']?.toString() ?? tTitle.substring(0, 1).toUpperCase(),
+            ));
+          }
+        }
+        if (terms.isNotEmpty && mounted) {
+          setState(() => _remoteTerms = terms);
+        }
+      }
+    } catch (_) {}
   }
 
   void _initTts() async {
@@ -755,7 +835,7 @@ class _DisasterEmergencyScreenState extends State<DisasterEmergencyScreen> with 
   // TAB 2: AFET SÖZLÜĞÜ (ALFABETİK & RESİMLİ)
   // ==========================================
   Widget _buildDictionaryTab() {
-    final allTerms = DisasterDictionaryData.terms;
+    final allTerms = _remoteTerms ?? DisasterDictionaryData.terms;
 
     // Filtreleme
     final filteredTerms = allTerms.where((t) {

@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/inactivity_help_service.dart';
 import '../../services/ocr_translation_service.dart';
+import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
 
 /// 💳 Kredi Kartı Harcaması Takip Ekranı
@@ -67,8 +68,17 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
     return sum;
   }
 
+  /// Kart yapılan TÜM harcamalar (bu ay + ekstre kesiminden sonraki ay) toplam kullanılan limittir
+  double get _totalCardSpent {
+    double sum = 0.0;
+    for (var tx in _transactions) {
+      sum += (tx['amount'] as num).toDouble();
+    }
+    return sum;
+  }
+
   double get _remainingLimit {
-    final remaining = _monthlyLimit - _currentMonthSpent - _carriedDebt;
+    final remaining = _monthlyLimit - _totalCardSpent - _carriedDebt;
     return remaining < 0 ? 0 : remaining;
   }
 
@@ -133,6 +143,18 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
         for (final item in decoded) {
           _transactions.add(Map<String, dynamic>.from(item as Map));
         }
+      }
+
+      // Kullanıcı kendi limitini henüz değiştirmediyse, paneldeki varsayılan kart limitini al (harcamalar tamamen cihaza özeldir)
+      if (!prefs.containsKey('card_monthly_limit')) {
+        TeacherSyncService.instance.fetchAppModule('budgetSettings').then((remote) {
+          if (remote is Map) {
+            final rLimit = double.tryParse(remote['defaultCardLimit']?.toString() ?? '');
+            if (rLimit != null && rLimit > 0 && mounted) {
+              setState(() => _monthlyLimit = rLimit);
+            }
+          }
+        });
       }
     } catch (_) {}
 
@@ -1188,10 +1210,10 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Expanded(
-                        child: Text('Bu Ayki Toplam Harcama:', style: TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                        child: Text('Toplam Kart Harcaması:', style: TextStyle(fontSize: 13, color: Color(0xFF64748B))),
                       ),
                       Text(
-                        '₺${_currentMonthSpent.toInt()}',
+                        '₺${_totalCardSpent.toInt()}',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFFDC2626)),
                       ),
                     ],
@@ -1396,7 +1418,8 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
   @override
   Widget build(BuildContext context) {
     // Kalan limit oranı (0.0 .. 1.0)
-    final spentRatio = _monthlyLimit > 0 ? (_currentMonthSpent / _monthlyLimit).clamp(0.0, 1.0) : 0.0;
+    final totalUsed = _totalCardSpent + _carriedDebt;
+    final spentRatio = _monthlyLimit > 0 ? (totalUsed / _monthlyLimit).clamp(0.0, 1.0) : 0.0;
     final remainingRatio = 1.0 - spentRatio;
 
     // Kalan bakiyeye göre dinamik renk (Yeşil -> Turuncu -> Kırmızı)
@@ -1559,10 +1582,47 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // Büyük Kalan Limit Tutarı
-                      Text(
-                        '₺ ${_remainingLimit.toStringAsFixed(0)}',
-                        style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900),
+                      // Büyük Kalan Limit Tutarı + Harcanan Kırmızı Düşüş Rozeti
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            '₺ ${_remainingLimit.toStringAsFixed(0)}',
+                            style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900),
+                          ),
+                          if (totalUsed > 0) ...[
+                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444),
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFEF4444).withValues(alpha: 0.45),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.trending_down_rounded, color: Colors.white, size: 16),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '-₺${totalUsed.toStringAsFixed(0)} (-%${(spentRatio * 100).round()})',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const Text(
                         'Kullanılabilir Kalan Limit',
@@ -1574,13 +1634,26 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Kalan Limit Oranı',
-                            style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
-                          ),
                           Text(
-                            '%${(remainingRatio * 100).round()} Kalan',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                            totalUsed > 0
+                                ? 'Kalan Limit Oranı (🔻 ₺${totalUsed.toInt()} Düştü)'
+                                : 'Kalan Limit Oranı',
+                            style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (spentRatio > 0) ...[
+                                Text(
+                                  '-%${(spentRatio * 100).round()} Harcandı  •  ',
+                                  style: const TextStyle(color: Color(0xFFFCA5A5), fontWeight: FontWeight.w900, fontSize: 12),
+                                ),
+                              ],
+                              Text(
+                                '%${(remainingRatio * 100).round()} Kalan',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -1649,7 +1722,7 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
                           children: [
                             _buildCardMiniStat('Tüm Limit', '₺${_monthlyLimit.toInt()}', Colors.white70),
                             Container(width: 1, height: 24, color: Colors.white24),
-                            _buildCardMiniStat('Bu Ay Harcanan', '₺${_currentMonthSpent.toInt()}', const Color(0xFFFCA5A5)),
+                            _buildCardMiniStat('Harcanan', '-₺${totalUsed.toInt()}', const Color(0xFFFCA5A5)),
                             Container(width: 1, height: 24, color: Colors.white24),
                             _buildCardMiniStat('Kalan', '₺${_remainingLimit.toInt()}', const Color(0xFF86EFAC)),
                           ],

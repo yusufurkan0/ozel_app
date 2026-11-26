@@ -2,9 +2,34 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/calendar_activity.dart';
+import 'teacher_sync_service.dart';
 
 class RoutineCalendarService {
   static const String _storagePrefix = 'weekly_routine_cal_v2_';
+
+  static Map<String, String> calendarTexts = {
+    'screenTitle': 'Takvimim',
+    'tableSubtitle': 'HAFTALIK PLAN TABLOSU',
+    'dailySubtitle': 'GÜNLÜK DETAY PLANI',
+    'helperText': 'Haftalık Tablo: Kutuya dokunarak görevleri görebilir veya ekleyebilirsin (Maks. 3)',
+    'col0Header': 'HAFTANIN\nGÜNLERİ',
+    'col1Header': '1. ÖĞLE\nÖNCESİ',
+    'col2Header': '2. ÖĞLE\nYEMEĞİ',
+    'col3Header': '3. ÖĞLE\nSONRASI',
+    'col4Header': '4. AKŞAM\nYEMEĞİ',
+    'col5Header': '5. AKŞAM\nSONRASI',
+    'slot0Title': 'Öğle yemeğinden önce',
+    'slot1Title': 'Öğle Yemeği 🍲',
+    'slot2Title': 'Öğle yemeğinden sonra',
+    'slot3Title': 'Akşam Yemeği 🥗',
+    'slot4Title': 'Akşam yemeğinden sonra',
+    'lockedBadgeText': 'KİLİTLİ',
+    'fixedCellText': 'SABİT',
+  };
+
+  static List<CalendarActivity> activeActivities = List<CalendarActivity>.from(
+    CalendarActivity.predefinedActivities,
+  );
 
   static const List<String> dayNames = [
     'Pazartesi',
@@ -40,12 +65,12 @@ class RoutineCalendarService {
     'after_dinner', // 4: Akşam yemeğinden sonra
   ];
 
-  static const List<String> slotTitles = [
-    'Öğle yemeğinden önce',
-    'Öğle yemeği 🍲',
-    'Öğle yemeğinden sonra',
-    'Akşam yemeği 🥗',
-    'Akşam yemeğinden sonra',
+  static List<String> get slotTitles => [
+    calendarTexts['slot0Title'] ?? 'Öğle yemeğinden önce',
+    calendarTexts['slot1Title'] ?? 'Öğle yemeği 🍲',
+    calendarTexts['slot2Title'] ?? 'Öğle yemeğinden sonra',
+    calendarTexts['slot3Title'] ?? 'Akşam yemeği 🥗',
+    calendarTexts['slot4Title'] ?? 'Akşam yemeğinden sonra',
   ];
 
   static bool isMealSlot(int slotIndex) => slotIndex == 1 || slotIndex == 3;
@@ -124,7 +149,86 @@ class RoutineCalendarService {
     return result;
   }
 
-  /// Haftalık takvim verilerini kaydeder
+  /// Panelden gelen Takvim ayarlarını, 29 etkinliği ve haftalık tabloyu ARKA PLANDA (ekranı hiç bekletmeden) senkronize eder
+  static Future<bool> syncWithRemoteInBackground(
+    DateTime monday,
+    Map<int, Map<int, List<CalendarActivity>>> targetSchedule,
+  ) async {
+    bool changed = false;
+    try {
+      final results = await Future.wait([
+        TeacherSyncService.instance.fetchAppModule('scheduleAndTimer'),
+        TeacherSyncService.instance.fetchAppModule('calendarModule'),
+      ]);
+
+      final remoteSt = results[0];
+      if (remoteSt is Map && remoteSt['routines'] is List) {
+        final rList = remoteSt['routines'] as List;
+        activeActivities = rList
+            .whereType<Map>()
+            .map((m) => CalendarActivity.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        changed = true;
+      }
+
+      final remoteCal = results[1];
+      if (remoteCal is Map) {
+        if (remoteCal['texts'] is Map) {
+          final tMap = Map<String, dynamic>.from(remoteCal['texts'] as Map);
+          tMap.forEach((k, v) {
+            if (v != null && v.toString().trim().isNotEmpty) {
+              calendarTexts[k] = v.toString();
+            }
+          });
+          changed = true;
+        }
+        // Haftalık tabloda yerel cihazda hiç görev yoksa (yeni kullanıcıysa), paneldeki şablon görevleri yükle
+        final currentMonday = getMondayOfWeek(DateTime.now());
+        final isCurrentWeek = monday.year == currentMonday.year &&
+            monday.month == currentMonday.month &&
+            monday.day == currentMonday.day;
+        final prefs = await SharedPreferences.getInstance();
+        final weekKey = '$_storagePrefix${monday.year}_${monday.month}_${monday.day}';
+        final hasLocalSaved = prefs.containsKey(weekKey);
+        if (!hasLocalSaved && isCurrentWeek && remoteCal['weeklySchedule'] is Map) {
+          final ws = Map<String, dynamic>.from(remoteCal['weeklySchedule'] as Map);
+          bool hasAnyRemoteTask = false;
+          for (int d = 0; d < 7; d++) {
+            final dayMap = ws[d.toString()];
+            if (dayMap is Map) {
+              for (int s in [0, 2, 4]) {
+                final slotList = dayMap[s.toString()];
+                if (slotList is List && slotList.isNotEmpty) {
+                  hasAnyRemoteTask = true;
+                }
+              }
+            }
+          }
+          if (hasAnyRemoteTask) {
+            for (int d = 0; d < 7; d++) {
+              final dayMap = ws[d.toString()];
+              if (dayMap is Map) {
+                for (int s in [0, 2, 4]) {
+                  final slotList = dayMap[s.toString()];
+                  if (slotList is List) {
+                    targetSchedule[d]![s] = slotList
+                        .take(3)
+                        .whereType<Map>()
+                        .map((item) => CalendarActivity.fromJson(Map<String, dynamic>.from(item)))
+                        .toList();
+                  }
+                }
+              }
+            }
+            changed = true;
+          }
+        }
+      }
+    } catch (_) {}
+    return changed;
+  }
+
+  /// Haftalık takvim verilerini kaydeder (Her kullanıcının kendi cihazına özel kaydedilir, başka kullanıcılara karışmaz)
   static Future<void> saveWeekSchedule(DateTime monday, Map<int, Map<int, List<CalendarActivity>>> schedule) async {
     final prefs = await SharedPreferences.getInstance();
     final weekKey = '$_storagePrefix${monday.year}_${monday.month}_${monday.day}';

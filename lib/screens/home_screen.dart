@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/anonymous_usage_analytics_service.dart';
 import '../services/game_progress_service.dart';
 import '../services/teacher_sync_service.dart';
 import '../services/timer_service.dart';
@@ -217,6 +218,7 @@ class HomeScreen extends StatelessWidget {
     final List<ColoredBlockItem> apps = [
       // ─── 1. SATIR ───
       ColoredBlockItem(
+        moduleKey: 'calendar',
         title: 'Takvim',
         iconBuilder: () => const CalendarIllustrationIcon(),
         destination: const CalendarScreen(),
@@ -225,6 +227,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF7F1D1D),
       ),
       ColoredBlockItem(
+        moduleKey: 'timer',
         title: 'Kronometre',
         iconBuilder: () => const TimerIllustrationIcon(),
         destination: const VisualTimerScreen(),
@@ -233,6 +236,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF7C2D12),
       ),
       ColoredBlockItem(
+        moduleKey: 'tasks',
         title: 'Görev Listesi',
         iconBuilder: () => const TaskListIllustrationIcon(),
         destination: const TaskChecklistScreen(),
@@ -243,6 +247,7 @@ class HomeScreen extends StatelessWidget {
 
       // ─── 2. SATIR ───
       ColoredBlockItem(
+        moduleKey: 'self_eval',
         title: 'Kendini\nDeğerlendirme',
         iconBuilder: () => const SelfEvalIllustrationIcon(),
         destination: const SelfEvaluationScreen(),
@@ -251,6 +256,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF115E59),
       ),
       ColoredBlockItem(
+        moduleKey: 'cash_ledger',
         title: 'Nakit Para\nDefteri',
         iconBuilder: () => const CashLedgerIllustrationIcon(),
         destination: const CashLedgerScreen(),
@@ -259,6 +265,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF14532D),
       ),
       ColoredBlockItem(
+        moduleKey: 'card_budget',
         title: 'Kredi Kartı\nDefteri',
         iconBuilder: () => const CardBudgetIllustrationIcon(),
         destination: const CardBudgetScreen(),
@@ -269,6 +276,7 @@ class HomeScreen extends StatelessWidget {
 
       // ─── 3. SATIR ───
       ColoredBlockItem(
+        moduleKey: 'lost_sos',
         title: 'Kaybolma',
         iconBuilder: () => const LostSosIllustrationIcon(),
         destination: const LostSosScreen(),
@@ -277,6 +285,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF7F1D1D),
       ),
       ColoredBlockItem(
+        moduleKey: 'disaster',
         title: 'Afet ve\nAcil Durum',
         iconBuilder: () => const DisasterIllustrationIcon(),
         destination: const DisasterEmergencyScreen(),
@@ -285,6 +294,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF881337),
       ),
       ColoredBlockItem(
+        moduleKey: 'free_time',
         title: 'Serbest\nZaman Planı',
         iconBuilder: () => const FreeTimeIllustrationIcon(),
         destination: const FreeTimePlannerScreen(),
@@ -295,6 +305,7 @@ class HomeScreen extends StatelessWidget {
 
       // ─── 4. SATIR ───
       ColoredBlockItem(
+        moduleKey: 'kitchen',
         title: 'Mutfak',
         iconBuilder: () => const KitchenIllustrationIcon(),
         destination: const KitchenSafetyScreen(),
@@ -303,6 +314,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF78350F),
       ),
       ColoredBlockItem(
+        moduleKey: 'games_stories',
         title: 'Oyun ve\nSosyal Öyküler',
         iconBuilder: () => const GamesStoriesIllustrationIcon(),
         destination: const GamesSocialStoriesScreen(),
@@ -311,6 +323,7 @@ class HomeScreen extends StatelessWidget {
         textColor: const Color(0xFF581C87),
       ),
       ColoredBlockItem(
+        moduleKey: 'support_contacts',
         title: 'Destek\nKişilerim',
         iconBuilder: () => const SupportContactsIllustrationIcon(),
         destination: const SupportContactsScreen(),
@@ -584,10 +597,16 @@ class HomeScreen extends StatelessWidget {
   /// Ekran görüntüsündeki yumuşak gölgeli, pastel renkli ve sevimli blok kart
   Widget _buildClaymorphicCard(BuildContext context, ColoredBlockItem app) {
     return _PressableScaleCard(
-      onTap: () {
-        Navigator.push(
+      onTap: () async {
+        final enteredAt = DateTime.now();
+        await Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => app.destination),
+        );
+        final elapsedSec = DateTime.now().difference(enteredAt).inSeconds;
+        AnonymousUsageAnalyticsService.instance.recordModuleSession(
+          moduleKey: app.moduleKey,
+          durationSeconds: elapsedSec,
         );
       },
       child: Container(
@@ -686,6 +705,7 @@ class _PressableScaleCardState extends State<_PressableScaleCard> {
 }
 
 class ColoredBlockItem {
+  final String moduleKey;
   final String title;
   final Widget Function() iconBuilder;
   final Widget destination;
@@ -694,6 +714,7 @@ class ColoredBlockItem {
   final Color textColor;
 
   ColoredBlockItem({
+    required this.moduleKey,
     required this.title,
     required this.iconBuilder,
     required this.destination,

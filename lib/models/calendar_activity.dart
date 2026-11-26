@@ -30,19 +30,36 @@ class CalendarActivity {
       };
 
   factory CalendarActivity.fromJson(Map<String, dynamic> json) {
-    final act = predefinedActivities.firstWhere(
-      (a) => a.id == json['id'] || a.title == json['title'],
-      orElse: () => CalendarActivity(
-        id: json['id'] ?? 'custom',
-        title: json['title'] ?? '',
-        group: json['group'] ?? 'EV',
-        groupName: json['groupName'] ?? 'Ev',
-        emoji: json['emoji'] ?? '📌',
-        icon: Icons.event_note_rounded,
-        color: const Color(0xFF64748B),
-      ),
+    final matching = predefinedActivities.where((a) => a.id == json['id']);
+    final baseAct = matching.isNotEmpty ? matching.first : null;
+    final grp = (json['group'] ?? json['time'] ?? baseAct?.group ?? 'EV').toString();
+
+    Color groupColor(String g) {
+      switch (g) {
+        case 'EĞ':
+          return const Color(0xFF2563EB);
+        case 'İŞ':
+          return const Color(0xFF0F766E);
+        case 'KG':
+          return const Color(0xFFD97706);
+        case 'SĞ':
+          return const Color(0xFFDC2626);
+        case 'SZ':
+          return const Color(0xFF7C3AED);
+        default:
+          return const Color(0xFF475569);
+      }
+    }
+
+    return CalendarActivity(
+      id: (json['id'] ?? baseAct?.id ?? 'custom').toString(),
+      title: (json['title'] ?? baseAct?.title ?? '').toString(),
+      group: grp,
+      groupName: (json['groupName'] ?? json['period'] ?? baseAct?.groupName ?? 'Ev').toString(),
+      emoji: (json['emoji'] ?? baseAct?.emoji ?? '📌').toString(),
+      icon: baseAct?.icon ?? Icons.event_note_rounded,
+      color: baseAct?.color ?? groupColor(grp),
     );
-    return act;
   }
 
   // Kullanıcının verdiği 29 etkinlik tam listesi ve tam sırası:

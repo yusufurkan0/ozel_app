@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/inactivity_help_service.dart';
 import '../../services/ocr_translation_service.dart';
+import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
 
 class CashLedgerScreen extends StatefulWidget {
@@ -228,16 +229,83 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
     );
   }
 
+  Widget _buildDenominationImage(String imagePath, {BoxFit fit = BoxFit.cover}) {
+    final trimmed = imagePath.trim();
+    if (trimmed.startsWith('data:image')) {
+      try {
+        final commaIdx = trimmed.indexOf(',');
+        if (commaIdx != -1) {
+          final bytes = base64Decode(trimmed.substring(commaIdx + 1));
+          return Image.memory(bytes, fit: fit);
+        }
+      } catch (_) {}
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Image.network(
+        trimmed,
+        fit: fit,
+        errorBuilder: (_, _, _) => const Center(child: Text('💴', style: TextStyle(fontSize: 24))),
+      );
+    }
+    return Image.asset(
+      trimmed.isNotEmpty ? trimmed : 'assets/images/tl_200_note.jpg',
+      fit: fit,
+      errorBuilder: (_, _, _) => const Center(child: Text('💴', style: TextStyle(fontSize: 24))),
+    );
+  }
+
+  Color _parseHexColor(String? hex, Color fallback) {
+    if (hex == null || hex.trim().isEmpty) return fallback;
+    final clean = hex.trim().replaceAll('#', '');
+    final val = int.tryParse(clean.length == 6 ? 'FF$clean' : clean, radix: 16);
+    return val != null ? Color(val) : fallback;
+  }
+
   Future<void> _loadWalletData() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+
+      // Yönetim panelinden güncellenen veya yeni eklenen para/banknot görsellerini arka planda çek
+      TeacherSyncService.instance.fetchAppModule('budgetSettings').then((remote) {
+        if (remote is Map && remote['denominations'] is List) {
+          final rList = remote['denominations'] as List;
+          final parsed = <Map<String, dynamic>>[];
+          for (final item in rList) {
+            if (item is Map) {
+              final v = int.tryParse(item['val']?.toString() ?? '0') ?? 0;
+              if (v > 0) {
+                parsed.add({
+                  'val': v,
+                  'name': item['name']?.toString() ?? '$v TL',
+                  'sub': item['sub']?.toString() ?? (item['isCoin'] == true ? 'Madeni Para' : 'Kağıt Banknot'),
+                  'isCoin': item['isCoin'] == true,
+                  'image': item['image']?.toString() ?? 'assets/images/tl_200_note.jpg',
+                  'color': _parseHexColor(item['color']?.toString(), const Color(0xFF16A34A)),
+                });
+              }
+            }
+          }
+          if (parsed.isNotEmpty && mounted) {
+            setState(() {
+              _denominations
+                ..clear()
+                ..addAll(parsed);
+              for (final d in _denominations) {
+                final v = d['val'] as int;
+                _walletCounts.putIfAbsent(v, () => 0);
+              }
+            });
+          }
+        }
+      });
+
       final savedStr = prefs.getString('user_wallet_counts');
       if (savedStr != null && savedStr.isNotEmpty) {
         final Map<String, dynamic> decoded = jsonDecode(savedStr);
         setState(() {
           decoded.forEach((k, v) {
             final keyInt = int.tryParse(k);
-            if (keyInt != null && _walletCounts.containsKey(keyInt)) {
+            if (keyInt != null) {
               _walletCounts[keyInt] = v as int;
             }
           });
@@ -1710,24 +1778,21 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                         child: Row(
                           children: [
                             Expanded(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(10),
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  setModalState(() => tempReceived[val] = count + 1);
-                                },
-                                child: Row(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(isCoin ? 20 : 6),
-                                      child: Image.asset(imagePath, width: isCoin ? 38 : 60, height: 38, fit: BoxFit.cover),
+                              child: Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(isCoin ? 20 : 6),
+                                    child: SizedBox(
+                                      width: isCoin ? 38 : 60,
+                                      height: 38,
+                                      child: _buildDenominationImage(imagePath),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                  ),
+                                ],
                               ),
                             ),
                             IconButton(
@@ -2095,82 +2160,45 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                   padding: const EdgeInsets.all(10),
                   child: Row(
                     children: [
-                      // Banknot / Para Görseli ve Başlığı (Tıklanabilir Buton: Basınca +1 Artar)
+                      // Banknot / Para Görseli ve Başlığı (Sadece Görsel, Tıklayınca Artmaz)
                       Expanded(
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            splashColor: color.withValues(alpha: 0.18),
-                            highlightColor: color.withValues(alpha: 0.08),
-                            onTap: () {
-                              HapticFeedback.lightImpact();
-                              _updateCount(val, 1);
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                              child: Row(
-                                children: [
-                                  Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(isCoin ? 30 : 10),
-                                        child: Container(
-                                          width: isCoin ? 58 : 96,
-                                          height: 58,
-                                          decoration: BoxDecoration(
-                                            border: Border.all(color: color.withValues(alpha: 0.4), width: 1.5),
-                                            borderRadius: BorderRadius.circular(isCoin ? 30 : 10),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: color.withValues(alpha: 0.15),
-                                                blurRadius: 6,
-                                                offset: const Offset(0, 2),
-                                              ),
-                                            ],
-                                          ),
-                                          child: Image.asset(imagePath, fit: BoxFit.cover),
-                                        ),
-                                      ),
-                                      Positioned(
-                                        right: -4,
-                                        bottom: -4,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF16A34A),
-                                            borderRadius: BorderRadius.circular(999),
-                                            border: Border.all(color: Colors.white, width: 1.5),
-                                          ),
-                                          child: const Text(
-                                            '+1',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                          ),
-                                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(isCoin ? 30 : 10),
+                                child: Container(
+                                  width: isCoin ? 58 : 96,
+                                  height: 58,
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: color.withValues(alpha: 0.4), width: 1.5),
+                                    borderRadius: BorderRadius.circular(isCoin ? 30 : 10),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: color.withValues(alpha: 0.15),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 2),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: color)),
-                                        Text(
-                                          isCoin ? 'Madeni Para (Resme bas +1)' : 'Kağıt Banknot (Resme bas +1)',
-                                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                                  child: _buildDenominationImage(imagePath),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: color)),
+                                    Text(
+                                      (item['sub']?.toString() ?? (isCoin ? 'Madeni Para' : 'Kağıt Banknot')),
+                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -2726,7 +2754,11 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(noteData['isCoin'] ? 24 : 8),
-                            child: Image.asset(noteData['image'] as String, width: noteData['isCoin'] ? 48 : 80, height: 48, fit: BoxFit.cover),
+                            child: SizedBox(
+                              width: noteData['isCoin'] ? 48 : 80,
+                              height: 48,
+                              child: _buildDenominationImage(noteData['image'] as String),
+                            ),
                           ),
                           const SizedBox(width: 14),
                           Expanded(

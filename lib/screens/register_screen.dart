@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,7 +7,6 @@ import '../models/user_account.dart';
 import '../services/auth_service.dart';
 import '../services/game_progress_service.dart';
 import '../services/parent_child_sync_service.dart';
-import '../services/teacher_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'home_screen.dart';
 import 'parent_dashboard_screen.dart';
@@ -470,18 +469,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  /// gg/aa/yyyy metninden yaş hesaplayıcı
-  int _calculateAgeFromBirthDate(String text) {
-    final parts = text.trim().split('/');
-    if (parts.length == 3) {
-      final y = int.tryParse(parts[2]);
-      if (y != null && y > 1940 && y <= DateTime.now().year) {
-        return (DateTime.now().year - y).clamp(1, 99);
-      }
-    }
-    return int.tryParse(text.replaceAll(RegExp(r'\D'), '')) ?? 14;
-  }
-
   /// Afet ve Acil Durum Kişi Kartı anlık otomatik kayıt (Kullanıcı istediği aşamada çıkabilir, veriler korunur)
   Future<void> _saveDisasterCardDraft() async {
     try {
@@ -834,6 +821,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final birthDate = _birthDateController.text.trim();
     final address = _addressController.text.trim();
 
+    // Eğer yeni bir öğrenci / kullanıcı ilk kez kayıt oluyorsa veya cihazda farklı bir isimle
+    // yeni kullanıcı açılıyorsa, eski kullanıcıdan kalma Kredi Kartı, Nakit Cüzdan, Anket Geçmişi
+    // ve Serbest Zaman planlarını otomatik sıfırla (eski kullanıcının kredi kartı harcamaları kalmasın!)
+    final prevName = (prefs.getString('child_name') ?? '').trim();
+    if (widget.isOnboarding || (prevName.isNotEmpty && prevName.toLowerCase() != childName.toLowerCase())) {
+      await prefs.remove('card_transactions_v2');
+      await prefs.remove('card_carried_debt');
+      await prefs.remove('card_unpaid_warning');
+      await prefs.remove('card_monthly_limit');
+      await prefs.remove('user_wallet_counts');
+      await prefs.remove('self_evaluations_history');
+      await prefs.remove('free_time_saved_plans_v1');
+      final allKeys = prefs.getKeys().toList();
+      for (final k in allKeys) {
+        if (k.startsWith('weekly_routine_cal_v2_')) {
+          await prefs.remove(k);
+        }
+      }
+    }
+
     _syncEmergencyContactsFromSupport();
 
     final primarySosName = _sos1NameCtrl.text.trim().isNotEmpty
@@ -957,19 +964,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     await prefs.setBool('is_registered', true);
     await prefs.setBool('initial_info_completed', true);
-
-    // Öğretmen Paneline Senkronize Et
-    final calculatedAge = _calculateAgeFromBirthDate(birthDate).toString();
-    await TeacherSyncService.instance.registerStudent(
-      name: childName,
-      age: calculatedAge,
-      diagnosis: _selectedDiagnosis,
-      parentName: primarySosName,
-      parentPhone: primarySosPhone,
-      avatar: _selectedAvatar,
-      address: address,
-      notes: combinedMedicalSummary,
-    );
   }
 
   /// Girilen telefon numaralarının (10 veya 11 hane) ve T.C. Kimlik numarasının (11 hane) limitlerini doğrular

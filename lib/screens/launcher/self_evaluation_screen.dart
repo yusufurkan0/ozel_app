@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/tts_service.dart';
 import '../../services/voice_dictation_service.dart';
 import '../../theme/app_theme.dart';
@@ -134,7 +135,88 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
     );
   }
 
+  // Yönetim Panelinden güncellenen dinamik soru listeleri (varsa)
+  final Map<String, List<EvalQuestion>> _remoteQuestions = {};
+
+  QuestionInputType _parseInputType(String? raw) {
+    switch (raw) {
+      case 'date':
+      case 'Tarih Seçimi':
+        return QuestionInputType.date;
+      case 'yesNo':
+      case 'Evet / Hayır':
+        return QuestionInputType.yesNo;
+      case 'multiChoice':
+      case 'Çoklu Seçim':
+        return QuestionInputType.multiChoice;
+      case 'singleChoice':
+      case 'Tekli Seçim':
+      case '7 Duygu Seçimi (Mutlu, Normal, Yorgun...)':
+        return QuestionInputType.singleChoice;
+      case 'time':
+      case 'Saat Seçimi':
+        return QuestionInputType.time;
+      default:
+        return QuestionInputType.textVoice;
+    }
+  }
+
+  Future<void> _loadRemoteSurveyQuestions() async {
+    try {
+      final data = await TeacherSyncService.instance.fetchAppModule('surveyQuestions');
+      if (data is Map) {
+        for (final fk in ['isyeri', 'okul', 'tumGun']) {
+          final rawList = data[fk];
+          if (rawList is List && rawList.isNotEmpty) {
+            final parsed = <EvalQuestion>[];
+            for (final item in rawList) {
+              if (item is Map) {
+                final inp = _parseInputType((item['inputType'] ?? item['type'])?.toString());
+                List<String>? opts = (item['options'] is List)
+                    ? (item['options'] as List).map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+                    : null;
+                if ((opts == null || opts.isEmpty) &&
+                    item['type']?.toString().contains('7 Duygu') == true) {
+                  opts = const [
+                    'Mutlu 😊',
+                    'Normal 🙂',
+                    'Heyecanlı 🤩',
+                    'Yorgun 😴',
+                    'Stresli 😟',
+                    'Üzgün 😢',
+                    'Kızgın 😠',
+                  ];
+                }
+                final sugg = (item['quickSuggestions'] is List)
+                    ? (item['quickSuggestions'] as List).map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+                    : null;
+                final follow = item['followUpIfYes']?.toString() ?? '';
+                final dep = item['dependsOnYesOf']?.toString() ?? '';
+                final hnt = item['hint']?.toString() ?? '';
+                parsed.add(EvalQuestion(
+                  id: item['id']?.toString() ?? 'q_${parsed.length}',
+                  text: item['text']?.toString() ?? '',
+                  inputType: inp,
+                  options: (opts != null && opts.isNotEmpty) ? opts : null,
+                  quickSuggestions: (sugg != null && sugg.isNotEmpty) ? sugg : null,
+                  followUpIfYes: follow.isNotEmpty ? follow : null,
+                  dependsOnYesOf: dep.isNotEmpty ? dep : null,
+                  hint: hnt.isNotEmpty ? hnt : null,
+                ));
+              }
+            }
+            if (parsed.isNotEmpty) {
+              _remoteQuestions[fk] = parsed;
+            }
+          }
+        }
+        if (mounted) setState(() {});
+      }
+    } catch (_) {}
+  }
+
   Future<void> _initServices() async {
+    _loadRemoteSurveyQuestions();
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedMood = prefs.getString('student_current_mood');
@@ -192,13 +274,13 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
 
       switch (type) {
         case EvaluationFormType.isyeri:
-          _currentQuestions = _getIsyeriQuestions();
+          _currentQuestions = _remoteQuestions['isyeri'] ?? _getIsyeriQuestions();
           break;
         case EvaluationFormType.okul:
-          _currentQuestions = _getOkulQuestions();
+          _currentQuestions = _remoteQuestions['okul'] ?? _getOkulQuestions();
           break;
         case EvaluationFormType.tumGun:
-          _currentQuestions = _getTumGunQuestions();
+          _currentQuestions = _remoteQuestions['tumGun'] ?? _getTumGunQuestions();
           break;
       }
     });
@@ -846,12 +928,178 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
       setState(() => _selectedMood = finalMood);
     }
 
-    // Canlı Öğretmen Paneline Gönder (Hatasız & Güvenli)
-    TeacherSyncService.instance.sendEvaluationForm(
-      formType: _activeFormType?.name ?? 'genel',
-      formTitle: '$formName Gözlem Formu',
-      answers: readableAnswers,
-      mood: finalMood,
+    // Anket tamamlandığında hocasına WhatsApp'tan göndermek isteyip istemediğini sor
+    if (mounted) {
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (mounted) {
+          _promptSendWhatsAppToTeacher(
+            formName: formName,
+            readableAnswers: readableAnswers,
+            mood: finalMood,
+          );
+        }
+      });
+    }
+  }
+
+  String _buildWhatsAppEvaluationReport({
+    required String formName,
+    required Map<String, dynamic> readableAnswers,
+    required String mood,
+  }) {
+    final now = DateTime.now();
+    final dateStr =
+        '${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')}.${now.year}';
+    final timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    final sb = StringBuffer();
+    sb.writeln('📋 *$formName Öz Değerlendirme Formu*');
+    sb.writeln('📅 Tarih: $dateStr - $timeStr');
+    sb.writeln('😊 Duygu Durumu: $mood');
+    sb.writeln('────────────────────');
+    int idx = 1;
+    readableAnswers.forEach((q, a) {
+      sb.writeln('*$idx. $q*');
+      sb.writeln('👉 $a\n');
+      idx++;
+    });
+    return sb.toString().trim();
+  }
+
+  Future<void> _sendEvaluationViaWhatsApp({
+    required String formName,
+    required Map<String, dynamic> readableAnswers,
+    required String mood,
+  }) async {
+    final reportText = _buildWhatsAppEvaluationReport(
+      formName: formName,
+      readableAnswers: readableAnswers,
+      mood: mood,
+    );
+
+    String teacherPhone = '';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedContacts = prefs.getString('user_support_contacts');
+      if (savedContacts != null && savedContacts.isNotEmpty) {
+        final list = jsonDecode(savedContacts) as List;
+        for (final item in list) {
+          if (item is Map) {
+            final role = (item['role'] ?? '').toString().toLowerCase();
+            final phone = (item['phone'] ?? '').toString().trim();
+            if (phone.isNotEmpty &&
+                (role.contains('öğretmen') ||
+                    role.contains('ogretmen') ||
+                    role.contains('hoca') ||
+                    role.contains('koç') ||
+                    role.contains('koc'))) {
+              teacherPhone = phone;
+              break;
+            }
+          }
+        }
+        if (teacherPhone.isEmpty && list.isNotEmpty && list.first is Map) {
+          teacherPhone = (list.first['phone'] ?? '').toString().trim();
+        }
+      }
+    } catch (_) {}
+
+    final cleanPhone = teacherPhone.replaceAll(RegExp(r'[^\d]'), '');
+    final formattedPhone = cleanPhone.isEmpty
+        ? ''
+        : (cleanPhone.startsWith('0')
+            ? '9$cleanPhone'
+            : (cleanPhone.startsWith('90') ? cleanPhone : '90$cleanPhone'));
+
+    final encodedText = Uri.encodeComponent(reportText);
+    final waUri = formattedPhone.isNotEmpty
+        ? Uri.parse('https://wa.me/$formattedPhone?text=$encodedText')
+        : Uri.parse('https://wa.me/?text=$encodedText');
+
+    try {
+      final launched = await launchUrl(waUri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        await launchUrl(waUri, mode: LaunchMode.platformDefault);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('WhatsApp uygulaması açılamadı.'),
+            backgroundColor: Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
+
+  void _promptSendWhatsAppToTeacher({
+    required String formName,
+    required Map<String, dynamic> readableAnswers,
+    required String mood,
+  }) {
+    final askText =
+        '$formName anketini tamamladın. Yanıtlarını öğretmenine WhatsApp üzerinden göndermek ister misin?';
+    if (_soundEnabled) {
+      _tts.speak(askText);
+    }
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Row(
+          children: [
+            Icon(Icons.chat_rounded, color: Color(0xFF16A34A), size: 28),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Öğretmenine WhatsApp\'tan Gönder',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Tebrikler! $formName değerlendirme anketini bitirdin.\n\nYanıtlarını şimdi öğretmenine / iş koçuna WhatsApp üzerinden göndermek ister misin?',
+          style: const TextStyle(fontSize: 15, color: Color(0xFF334155), height: 1.4),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+            },
+            child: const Text(
+              'Hayır, Şimdi Değil',
+              style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.bold),
+            ),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            icon: const Icon(Icons.send_rounded, size: 18),
+            label: const Text(
+              'Evet, WhatsApp\'tan Gönder',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _sendEvaluationViaWhatsApp(
+                formName: formName,
+                readableAnswers: readableAnswers,
+                mood: mood,
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -1521,18 +1769,50 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
               ),
             ),
             const SizedBox(height: 16),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD97706),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              ),
-              icon: const Icon(Icons.check_circle_rounded),
-              label: const Text('Değerlendirmeyi İncele ve Kapat', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: () {
-                _showSummaryDialog();
-              },
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  ),
+                  icon: const Icon(Icons.chat_rounded),
+                  label: const Text('Öğretmenime WhatsApp\'tan Gönder', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () {
+                    final readableAnswers = <String, dynamic>{};
+                    _answers.forEach((key, val) {
+                      final matchedQ = _currentQuestions.cast<EvalQuestion?>().firstWhere(
+                            (q) => q?.id == key,
+                            orElse: () => null,
+                          );
+                      readableAnswers[matchedQ?.text ?? key] = val;
+                    });
+                    _sendEvaluationViaWhatsApp(
+                      formName: _getFormName(_activeFormType),
+                      readableAnswers: readableAnswers,
+                      mood: _selectedMood,
+                    );
+                  },
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFD97706),
+                    side: const BorderSide(color: Color(0xFFD97706), width: 1.5),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  ),
+                  icon: const Icon(Icons.check_circle_rounded),
+                  label: const Text('Özeti İncele ve Kapat', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () {
+                    _showSummaryDialog();
+                  },
+                ),
+              ],
             ),
           ],
         ),
