@@ -7460,9 +7460,67 @@
     }
   ],
   "tasks": [],
-  "lastUpdated": 1795679406.557206,
+  "lastUpdated": 1795971837.473409,
   "appModules": {
     "games": [],
-    "socialStories": []
+    "socialStories": [],
+    "calendarModule": {
+      "texts": {
+        "screenTitle": "Takvimim",
+        "tableSubtitle": "HAFTALIK PLAN TABLOSU",
+        "dailySubtitle": "GÜNLÜK DETAY PLANI",
+        "helperText": "Haftalık Tablo: Kutuya dokunarak görevleri görebilir veya ekleyebilirsin (Maks. 3)",
+        "col0Header": "HAFTANINGÜNLERİ",
+        "col1Header": "ÖĞLE YEMEĞİ ÖNCESİ",
+        "col2Header": "ÖĞLE YEMEĞİ",
+        "col3Header": "ÖĞLE YEMEĞİ SONRASI",
+        "col4Header": "AKŞAM YEMEĞİ",
+        "col5Header": "AKŞAM YEMEĞİ SONRASI",
+        "slot0Title": "Öğle yemeğinden önce",
+        "slot1Title": "Öğle Yemeği 🍲",
+        "slot2Title": "Öğle yemeğinden sonra",
+        "slot3Title": "Akşam Yemeği 🥗",
+        "slot4Title": "Akşam yemeğinden sonra",
+        "lockedBadgeText": "KİLİTLİ",
+        "fixedCellText": "SABİT"
+      },
+      "weeklySchedule": {
+        "0": {
+          "0": [],
+          "2": [],
+          "4": []
+        },
+        "1": {
+          "0": [],
+          "2": [],
+          "4": []
+        },
+        "2": {
+          "0": [],
+          "2": [],
+          "4": []
+        },
+        "3": {
+          "0": [],
+          "2": [],
+          "4": []
+        },
+        "4": {
+          "0": [],
+          "2": [],
+          "4": []
+        },
+        "5": {
+          "0": [],
+          "2": [],
+          "4": []
+        },
+        "6": {
+          "0": [],
+          "2": [],
+          "4": []
+        }
+      }
+    }
   }
 }

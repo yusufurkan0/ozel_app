@@ -395,6 +395,28 @@ class LiveSyncHandler(SimpleHTTPRequestHandler):
             broadcast_event("app_modules_updated", db.get("appModules", {}))
             self.wfile.write(json.dumps({"success": True, "appModules": db.get("appModules", {})}, ensure_ascii=False).encode("utf-8"))
 
+        elif path == "/api/upload-voice":
+            import base64
+            module_key = "".join(c for c in str(payload.get("moduleKey", "page")) if c.isalnum() or c in ("_", "-"))
+            ext = "".join(c for c in str(payload.get("ext", ".mp3")) if c.isalnum() or c == ".")
+            if not ext.startswith("."):
+                ext = "." + ext
+            b64_data = str(payload.get("base64", ""))
+            if "," in b64_data:
+                b64_data = b64_data.split(",", 1)[1]
+            try:
+                raw_bytes = base64.b64decode(b64_data)
+                voices_dir = os.path.join(BASE_DIR, "uploads", "voices")
+                os.makedirs(voices_dir, exist_ok=True)
+                filename = f"{module_key}_{int(time.time()*1000)}{ext}"
+                out_path = os.path.join(voices_dir, filename)
+                with open(out_path, "wb") as vf:
+                    vf.write(raw_bytes)
+                rel_url = f"/uploads/voices/{filename}"
+                self.wfile.write(json.dumps({"success": True, "audioUrl": rel_url, "fileName": filename}, ensure_ascii=False).encode("utf-8"))
+            except Exception as ex:
+                self.wfile.write(json.dumps({"success": False, "error": str(ex)}, ensure_ascii=False).encode("utf-8"))
+
         else:
             self.wfile.write(json.dumps({"error": "Unknown POST route"}).encode("utf-8"))
 

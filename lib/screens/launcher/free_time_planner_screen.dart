@@ -8,6 +8,7 @@ import '../../services/inactivity_help_service.dart';
 import '../../services/routine_calendar_service.dart';
 import '../../services/voice_dictation_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 import 'calendar_screen.dart';
 
 class FreeTimePlannerScreen extends StatefulWidget {
@@ -47,6 +48,7 @@ class _FreeTimePlannerScreenState extends State<FreeTimePlannerScreen> {
     _initTts();
     _inactivityHelp = InactivityHelpService();
     _loadInitialData();
+    ModuleGuideHelper.showOnScreenOpen(context, 'free_time');
   }
 
   void _initTts() async {
@@ -57,9 +59,7 @@ class _FreeTimePlannerScreenState extends State<FreeTimePlannerScreen> {
   }
 
   void _speak(String text) async {
-    try {
-      await _tts.speak(text);
-    } catch (_) {}
+    // Otomatik konuşan bot sesi kaldırıldı; kullanıcı üstteki ses (🔊) ikonundan isteğe bağlı dinleyebilir.
   }
 
   Future<void> _loadInitialData() async {
@@ -471,6 +471,7 @@ class _FreeTimePlannerScreenState extends State<FreeTimePlannerScreen> {
           ],
         ),
         actions: [
+          const ModuleGuideInfoButton(moduleKey: 'free_time'),
           if (!_isWizardActive && _activeBookletPlan == null && _showingSummaryPlan == null)
             IconButton(
               icon: const Icon(Icons.calendar_month_rounded, color: AppColors.buttonIndigo),

@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'tts_service.dart';
@@ -33,8 +38,8 @@ class TimerItemModel {
     this.isRunning = false,
     this.isAlarmActive = false,
     this.endTime,
-    this.soundKey = 'radial',
-    this.soundTitle = 'Radyal',
+    this.soundKey = 'erik_dali',
+    this.soundTitle = 'Erik Dalı Gevrektir',
     this.customAudioPath,
     this.visualStyle = 'circle',
   })  : totalSeconds = totalSeconds ?? ((hours * 3600) + (minutes * 60) + seconds),
@@ -65,13 +70,16 @@ class TimerItemModel {
   }
 }
 
-/// Kullanılabilir Alarm / Müzik Seçenekleri
+/// Kullanılabilir Alarm / Müzik Seçenekleri (Hazır veya Kullanıcı Tarafından Eklenen)
 class SoundOption {
   final String key;
   final String title;
   final String description;
   final IconData icon;
   final String? assetPath;
+  final String? filePath;
+  final bool isCustom;
+  final bool isVoiceRecording;
 
   const SoundOption({
     required this.key,
@@ -79,44 +87,69 @@ class SoundOption {
     required this.description,
     required this.icon,
     this.assetPath,
+    this.filePath,
+    this.isCustom = false,
+    this.isVoiceRecording = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'key': key,
+        'title': title,
+        'description': description,
+        'filePath': filePath,
+        'isCustom': isCustom,
+        'isVoiceRecording': isVoiceRecording,
+      };
+
+  factory SoundOption.fromJson(Map<String, dynamic> json) {
+    final isVoice = json['isVoiceRecording'] == true;
+    return SoundOption(
+      key: (json['key'] ?? '').toString(),
+      title: (json['title'] ?? 'Özel Ses').toString(),
+      description: (json['description'] ?? (isVoice ? 'Kaydedilen özel ses' : 'Cihazdan eklenen zil sesi')).toString(),
+      icon: isVoice ? Icons.mic_rounded : Icons.library_music_rounded,
+      filePath: json['filePath']?.toString(),
+      isCustom: true,
+      isVoiceRecording: isVoice,
+    );
+  }
 }
 
 const List<SoundOption> kAvailableSounds = [
   SoundOption(
-    key: 'radial',
-    title: 'Radyal (Klasik Melodi)',
-    description: 'Yumuşak ve net modern melodi',
-    icon: Icons.graphic_eq_rounded,
-    assetPath: 'sounds/muzik.wav',
+    key: 'erik_dali',
+    title: 'Erik Dalı Gevrektir',
+    description: 'Ömer Faruk Bostan - Erik Dalı Gevrektir',
+    icon: Icons.celebration_rounded,
+    assetPath: 'sounds/erik_dali.mp3',
   ),
   SoundOption(
-    key: 'buzzer',
-    title: 'Buzzer (Zil Sesi)',
-    description: 'Yüksek sesli dikkat çekici alarm',
-    icon: Icons.notifications_active_rounded,
-    assetPath: 'sounds/alarm_buzzer.wav',
-  ),
-  SoundOption(
-    key: 'game',
-    title: 'Neşeli Oyun Müziği',
-    description: 'Eğlenceli ve çocuk dostu müzik',
-    icon: Icons.sports_esports_rounded,
-    assetPath: 'sounds/oyun.wav',
-  ),
-  SoundOption(
-    key: 'chime',
-    title: 'Ding & Çan Sesi',
-    description: 'Berrak çan uyarısı',
+    key: 'neseli_zil',
+    title: 'Neşeli Melodi',
+    description: 'Sıcak ve enerjik marimba zil sesi',
     icon: Icons.music_note_rounded,
-    assetPath: 'sounds/tuvalet.wav',
+    assetPath: 'sounds/neseli_zil.wav',
   ),
   SoundOption(
-    key: 'sleep',
-    title: 'Sakin Melodi',
-    description: 'Huzurlu ve sakinleştirici tını',
-    icon: Icons.bedtime_rounded,
-    assetPath: 'sounds/uyku.wav',
+    key: 'basari_melodi',
+    title: 'Başarı & Oyun Müziği',
+    description: 'Eğlenceli ve ödüllendirici çocuk dostu melodi',
+    icon: Icons.sports_esports_rounded,
+    assetPath: 'sounds/basari_melodi.wav',
+  ),
+  SoundOption(
+    key: 'kristal_can',
+    title: 'Kristal Çan',
+    description: 'Berrak ve sakinleştirici çan tınısı',
+    icon: Icons.notifications_none_rounded,
+    assetPath: 'sounds/kristal_can.wav',
+  ),
+  SoundOption(
+    key: 'klasik_alarm',
+    title: 'Güçlü Klasik Alarm',
+    description: 'Yüksek sesli dikkat çekici modern alarm',
+    icon: Icons.notifications_active_rounded,
+    assetPath: 'sounds/klasik_alarm.wav',
   ),
 ];
 
@@ -148,13 +181,20 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
     hours: 0,
     minutes: 10,
     seconds: 0,
+    soundKey: 'erik_dali',
+    soundTitle: 'Erik Dalı Gevrektir',
   );
 
   bool _isDualMode = false;
   bool _isSideBySideLayout = false;
 
+  // Kullanıcının sonradan eklediği (cihazdan seçtiği veya kaydettiği) özel zil sesleri
+  final List<SoundOption> _customSounds = [];
+
   bool get isDualMode => _isDualMode;
   bool get isSideBySideLayout => _isSideBySideLayout;
+  List<SoundOption> get customSounds => List.unmodifiable(_customSounds);
+  List<SoundOption> get allSounds => [...kAvailableSounds, ..._customSounds];
 
   AudioPlayer? _audioPlayer;
   AudioPlayer? _audioPlayerPreview;
@@ -282,6 +322,126 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  void setTimerSoundOption(TimerItemModel timer, SoundOption option) {
+    setTimerSound(
+      timer,
+      option.key,
+      option.title,
+      customPath: option.filePath,
+    );
+  }
+
+  /// Yeni özel zil sesi (cihazdan seçilen dosya veya mikrofon kaydı) ekler ve kalıcı kaydeder.
+  Future<SoundOption> addCustomSound({
+    required String title,
+    required String sourceFilePath,
+    String? description,
+    bool isVoiceRecording = false,
+    bool copyToAppDir = true,
+  }) async {
+    final cleanTitle = title.trim().isEmpty ? 'Özel Zil Sesi' : title.trim();
+    final key = 'custom_${DateTime.now().millisecondsSinceEpoch}';
+    String finalPath = sourceFilePath;
+
+    if (copyToAppDir && !kIsWeb && sourceFilePath.isNotEmpty) {
+      try {
+        final srcFile = File(sourceFilePath);
+        if (await srcFile.exists()) {
+          final appDir = await getApplicationDocumentsDirectory();
+          final soundsDir = Directory(p.join(appDir.path, 'custom_timer_sounds'));
+          if (!await soundsDir.exists()) {
+            await soundsDir.create(recursive: true);
+          }
+          final ext = p.extension(sourceFilePath).isNotEmpty
+              ? p.extension(sourceFilePath)
+              : (isVoiceRecording ? '.m4a' : '.mp3');
+          final targetPath = p.join(soundsDir.path, '$key$ext');
+          if (p.normalize(sourceFilePath) != p.normalize(targetPath)) {
+            await srcFile.copy(targetPath);
+          }
+          finalPath = targetPath;
+        }
+      } catch (e) {
+        debugPrint('Özel ses kopyalama uyarısı: $e');
+      }
+    }
+
+    final option = SoundOption(
+      key: key,
+      title: cleanTitle,
+      description: description ?? (isVoiceRecording ? 'Mikrofonla kaydedilen zil sesi' : 'Cihazdan eklenen müzik'),
+      icon: isVoiceRecording ? Icons.mic_rounded : Icons.library_music_rounded,
+      filePath: finalPath,
+      isCustom: true,
+      isVoiceRecording: isVoiceRecording,
+    );
+
+    _customSounds.insert(0, option);
+    await _saveCustomSounds();
+    notifyListeners();
+    return option;
+  }
+
+  /// Kullanıcının eklediği özel zil sesini listeden ve cihazdan kaldırır.
+  Future<void> removeCustomSound(String key) async {
+    final idx = _customSounds.indexWhere((s) => s.key == key);
+    if (idx < 0) return;
+    final removed = _customSounds.removeAt(idx);
+
+    if (!kIsWeb && removed.filePath != null && removed.filePath!.isNotEmpty) {
+      try {
+        final f = File(removed.filePath!);
+        if (await f.exists() && removed.filePath!.contains('custom_timer_sounds')) {
+          await f.delete();
+        }
+      } catch (_) {}
+    }
+
+    // Silinen ses aktif sayaçlardan birinde seçiliyse varsayılana (Erik Dalı) dön
+    for (final t in [timer1, timer2]) {
+      if (t.soundKey == key) {
+        t.soundKey = kAvailableSounds.first.key;
+        t.soundTitle = kAvailableSounds.first.title;
+        t.customAudioPath = null;
+      }
+    }
+
+    await _saveCustomSounds();
+    await _saveState();
+    notifyListeners();
+  }
+
+  Future<void> _saveCustomSounds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = _customSounds.map((s) => jsonEncode(s.toJson())).toList();
+      await prefs.setStringList('custom_timer_sounds_v1', encoded);
+    } catch (_) {}
+  }
+
+  SoundOption _resolveSoundForTimer(TimerItemModel timer) {
+    // 1. Mevcut tüm sesler içinde (hazır + özel) doğrudan ara
+    for (final s in allSounds) {
+      if (s.key == timer.soundKey) return s;
+    }
+    // 2. Eski sürüm anahtarları için geriye dönük uyumlu eşleme
+    const legacyMap = {
+      'radial': 'neseli_zil',
+      'buzzer': 'klasik_alarm',
+      'game': 'basari_melodi',
+      'chime': 'kristal_can',
+      'sleep': 'kristal_can',
+    };
+    final mappedKey = legacyMap[timer.soundKey];
+    if (mappedKey != null) {
+      return kAvailableSounds.firstWhere(
+        (s) => s.key == mappedKey,
+        orElse: () => kAvailableSounds.first,
+      );
+    }
+    return kAvailableSounds.first;
+  }
+
   void setTimerLabel(TimerItemModel timer, String newLabel) {
     timer.label = newLabel.trim().isEmpty ? 'Sayaç' : newLabel.trim();
     _saveState();
@@ -380,15 +540,14 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
 
-      final matched = kAvailableSounds.firstWhere(
-        (s) => s.key == timer.soundKey,
-        orElse: () => kAvailableSounds.first,
-      );
+      final matched = _resolveSoundForTimer(timer);
 
-      if (matched.assetPath != null) {
+      if (matched.filePath != null && matched.filePath!.isNotEmpty) {
+        await _audioPlayer!.play(DeviceFileSource(matched.filePath!));
+      } else if (matched.assetPath != null) {
         await _audioPlayer!.play(AssetSource(matched.assetPath!));
       } else {
-        await _audioPlayer!.play(AssetSource('sounds/alarm_buzzer.wav'));
+        await _audioPlayer!.play(AssetSource('sounds/erik_dali.mp3'));
       }
     } catch (_) {
       try {
@@ -403,7 +562,9 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
       _audioPlayerPreview = AudioPlayer();
       await _audioPlayerPreview!.setReleaseMode(ReleaseMode.release);
       await _audioPlayerPreview!.setVolume(1.0);
-      if (sound.assetPath != null) {
+      if (sound.filePath != null && sound.filePath!.isNotEmpty) {
+        await _audioPlayerPreview!.play(DeviceFileSource(sound.filePath!));
+      } else if (sound.assetPath != null) {
         await _audioPlayerPreview!.play(AssetSource(sound.assetPath!));
       }
     } catch (_) {}
@@ -449,9 +610,7 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _speak(String text) {
-    try {
-      TtsService().speak(text);
-    } catch (_) {}
+    // Otomatik konuşan bot sesi kaldırıldı; süre dolduğunda seçili zil sesi (Erik Dalı vb.) çalar.
   }
 
   // ─── Kalıcılık (SharedPreferences) ───
@@ -461,11 +620,36 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
       _isDualMode = prefs.getBool('visual_timer_dual_mode') ?? false;
       _isSideBySideLayout = prefs.getBool('visual_timer_side_by_side') ?? false;
 
+      // Kullanıcının eklediği özel zil sesleri
+      final rawCustomSounds = prefs.getStringList('custom_timer_sounds_v1') ?? [];
+      _customSounds.clear();
+      for (final raw in rawCustomSounds) {
+        try {
+          final map = jsonDecode(raw) as Map<String, dynamic>;
+          final opt = SoundOption.fromJson(map);
+          if (opt.key.isNotEmpty) {
+            _customSounds.add(opt);
+          }
+        } catch (_) {}
+      }
+
+      const legacyKeys = {'radial', 'buzzer', 'game', 'chime', 'sleep'};
+
       // Timer 1
       timer1.label = prefs.getString('timer1_label') ?? 'Sayaç 1';
       timer1.totalSeconds = prefs.getInt('visual_timer_total_seconds') ?? 300;
-      timer1.soundKey = prefs.getString('timer1_sound_key') ?? 'radial';
-      timer1.soundTitle = prefs.getString('timer1_sound_title') ?? 'Radyal';
+      final savedKey1 = prefs.getString('timer1_sound_key');
+      if (savedKey1 == null || legacyKeys.contains(savedKey1)) {
+        timer1.soundKey = kAvailableSounds.first.key;
+        timer1.soundTitle = kAvailableSounds.first.title;
+        timer1.customAudioPath = null;
+      } else {
+        timer1.soundKey = savedKey1;
+        timer1.soundTitle = savedKey1 == 'erik_dali'
+            ? kAvailableSounds.first.title
+            : (prefs.getString('timer1_sound_title') ?? kAvailableSounds.first.title);
+        timer1.customAudioPath = prefs.getString('timer1_custom_audio_path');
+      }
       timer1.visualStyle = prefs.getString('timer1_visual_style') ?? 'circle';
       timer1.hours = timer1.totalSeconds ~/ 3600;
       timer1.minutes = (timer1.totalSeconds % 3600) ~/ 60;
@@ -493,8 +677,18 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
       // Timer 2
       timer2.label = prefs.getString('timer2_label') ?? 'Sayaç 2';
       timer2.totalSeconds = prefs.getInt('timer2_total_seconds') ?? 600;
-      timer2.soundKey = prefs.getString('timer2_sound_key') ?? 'buzzer';
-      timer2.soundTitle = prefs.getString('timer2_sound_title') ?? 'Buzzer';
+      final savedKey2 = prefs.getString('timer2_sound_key');
+      if (savedKey2 == null || legacyKeys.contains(savedKey2)) {
+        timer2.soundKey = kAvailableSounds.first.key;
+        timer2.soundTitle = kAvailableSounds.first.title;
+        timer2.customAudioPath = null;
+      } else {
+        timer2.soundKey = savedKey2;
+        timer2.soundTitle = savedKey2 == 'erik_dali'
+            ? kAvailableSounds.first.title
+            : (prefs.getString('timer2_sound_title') ?? kAvailableSounds.first.title);
+        timer2.customAudioPath = prefs.getString('timer2_custom_audio_path');
+      }
       timer2.visualStyle = prefs.getString('timer2_visual_style') ?? 'circle';
       timer2.hours = timer2.totalSeconds ~/ 3600;
       timer2.minutes = (timer2.totalSeconds % 3600) ~/ 60;
@@ -537,6 +731,11 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setBool('visual_timer_is_alarm_active', timer1.isAlarmActive);
       await prefs.setString('timer1_sound_key', timer1.soundKey);
       await prefs.setString('timer1_sound_title', timer1.soundTitle);
+      if (timer1.customAudioPath != null && timer1.customAudioPath!.isNotEmpty) {
+        await prefs.setString('timer1_custom_audio_path', timer1.customAudioPath!);
+      } else {
+        await prefs.remove('timer1_custom_audio_path');
+      }
       await prefs.setString('timer1_visual_style', timer1.visualStyle);
       if (timer1.endTime != null) {
         await prefs.setInt('visual_timer_end_epoch', timer1.endTime!.millisecondsSinceEpoch);
@@ -552,6 +751,11 @@ class VisualTimerService extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setBool('timer2_is_alarm_active', timer2.isAlarmActive);
       await prefs.setString('timer2_sound_key', timer2.soundKey);
       await prefs.setString('timer2_sound_title', timer2.soundTitle);
+      if (timer2.customAudioPath != null && timer2.customAudioPath!.isNotEmpty) {
+        await prefs.setString('timer2_custom_audio_path', timer2.customAudioPath!);
+      } else {
+        await prefs.remove('timer2_custom_audio_path');
+      }
       await prefs.setString('timer2_visual_style', timer2.visualStyle);
       if (timer2.endTime != null) {
         await prefs.setInt('timer2_end_epoch', timer2.endTime!.millisecondsSinceEpoch);

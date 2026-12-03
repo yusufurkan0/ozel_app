@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:math';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import '../../services/timer_service.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 /// Temiz, aydınlık ve beyaz temalı; tekli veya çift sayaçlı,
 /// görsel azalan süreli (Dairesel Saat ve Dikey Sütun) ve seçilebilir müzikli zamanlayıcı ekranı.
@@ -30,6 +36,7 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
     _pulseAnimation = Tween<double>(begin: 0.96, end: 1.04).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+    ModuleGuideHelper.showOnScreenOpen(context, 'timer');
   }
 
   @override
@@ -91,6 +98,7 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
               ],
             ),
             actions: [
+              const ModuleGuideInfoButton(moduleKey: 'timer'),
               // 2. Sayaç Ekle / Çıkar Butonu
               TextButton.icon(
                 style: TextButton.styleFrom(
@@ -816,15 +824,23 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
                     'Sayaç Bitince',
                     style: TextStyle(color: Color(0xFF0F172A), fontSize: 16, fontWeight: FontWeight.w600),
                   ),
-                  Row(
-                    children: [
-                      Text(
-                        timer.soundTitle,
-                        style: const TextStyle(color: Color(0xFF64748B), fontSize: 16),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF94A3B8), size: 14),
-                    ],
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            timer.soundTitle,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                            style: const TextStyle(color: Color(0xFF64748B), fontSize: 16),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF94A3B8), size: 14),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -910,6 +926,267 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
     );
   }
 
+  Future<void> _pickAudioFileAndAdd(
+    TimerItemModel timer,
+    VisualTimerService service,
+    VoidCallback refreshSheet,
+  ) async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.audio,
+      );
+      if (files.isEmpty) return;
+      final picked = files.first;
+      final path = picked.path;
+      if (path == null || path.isEmpty) return;
+
+      final defaultName = p.basenameWithoutExtension(picked.name).replaceAll('_', ' ').trim();
+      if (!mounted) return;
+
+      final titleCtrl = TextEditingController(
+        text: defaultName.isNotEmpty ? defaultName : 'Özel Müzik',
+      );
+      final chosenName = await showDialog<String>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Text(
+            'Zil Sesine İsim Ver',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0F172A)),
+          ),
+          content: TextField(
+            controller: titleCtrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'Örn: Erik Dalı, Sevdiğim Şarkı...',
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Vazgeç'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF16A34A),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => Navigator.pop(dCtx, titleCtrl.text.trim()),
+              child: const Text('Ekle'),
+            ),
+          ],
+        ),
+      );
+      if (chosenName == null) return;
+
+      final added = await service.addCustomSound(
+        title: chosenName.isEmpty ? defaultName : chosenName,
+        sourceFilePath: path,
+      );
+      service.setTimerSoundOption(timer, added);
+      refreshSheet();
+      service.previewSound(added);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('"${added.title}" zil sesi olarak eklendi!'),
+            backgroundColor: const Color(0xFF16A34A),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ses dosyası eklenemedi: $e'),
+            backgroundColor: const Color(0xFFDC2626),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showVoiceRecordDialog(
+    TimerItemModel timer,
+    VisualTimerService service,
+    VoidCallback refreshSheet,
+  ) async {
+    final recorder = AudioRecorder();
+    final titleCtrl = TextEditingController(text: 'Benim Sesim');
+    bool isRecording = false;
+    int seconds = 0;
+    String? recordedPath;
+    Timer? recordTick;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dCtx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            Future<void> stopRec() async {
+              recordTick?.cancel();
+              recordTick = null;
+              try {
+                final path = await recorder.stop();
+                setModalState(() {
+                  isRecording = false;
+                  if (path != null && path.isNotEmpty) {
+                    recordedPath = path;
+                  }
+                });
+              } catch (_) {
+                setModalState(() => isRecording = false);
+              }
+            }
+
+            Future<void> startRec() async {
+              try {
+                if (await recorder.hasPermission()) {
+                  final appDir = await getApplicationDocumentsDirectory();
+                  final filePath = p.join(
+                    appDir.path,
+                    'timer_voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+                  );
+                  await recorder.start(
+                    const RecordConfig(encoder: AudioEncoder.aacLc),
+                    path: filePath,
+                  );
+                  setModalState(() {
+                    isRecording = true;
+                    seconds = 0;
+                    recordedPath = null;
+                  });
+                  recordTick = Timer.periodic(const Duration(seconds: 1), (_) {
+                    if (seconds >= 20) {
+                      stopRec();
+                    } else {
+                      setModalState(() => seconds++);
+                    }
+                  });
+                } else if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Mikrofon izni verilmedi.')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Kayıt başlatılamadı: $e')),
+                  );
+                }
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Row(
+                children: [
+                  Icon(Icons.mic_rounded, color: Color(0xFFDC2626)),
+                  SizedBox(width: 8),
+                  Text('Zil Sesi Kaydet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Zil Sesi Adı',
+                      hintText: 'Örn: Annemin Sesi, Süre Bitti!',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  GestureDetector(
+                    onTap: () => isRecording ? stopRec() : startRec(),
+                    child: Container(
+                      width: 84,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isRecording ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+                        border: Border.all(
+                          color: isRecording ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+                          width: 2.5,
+                        ),
+                      ),
+                      child: Icon(
+                        isRecording ? Icons.stop_rounded : Icons.mic_rounded,
+                        size: 40,
+                        color: isRecording ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    isRecording
+                        ? 'Kaydediliyor... ($seconds sn / 20 sn)'
+                        : (recordedPath != null
+                            ? 'Kayıt hazır! ($seconds sn) Kaydedebilirsiniz.'
+                            : 'Kayda başlamak için mikrofona dokunun'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isRecording ? const Color(0xFFDC2626) : const Color(0xFF475569),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    recordTick?.cancel();
+                    if (isRecording) await stopRec();
+                    if (dCtx.mounted) Navigator.pop(dCtx);
+                  },
+                  child: const Text('Vazgeç'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: (!isRecording && recordedPath != null)
+                      ? () async {
+                          final added = await service.addCustomSound(
+                            title: titleCtrl.text.trim().isEmpty ? 'Benim Sesim' : titleCtrl.text.trim(),
+                            sourceFilePath: recordedPath!,
+                            isVoiceRecording: true,
+                          );
+                          service.setTimerSoundOption(timer, added);
+                          refreshSheet();
+                          service.previewSound(added);
+                          if (dCtx.mounted) Navigator.pop(dCtx);
+                        }
+                      : null,
+                  child: const Text('Kaydet'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    recordTick?.cancel();
+    await recorder.dispose();
+  }
+
   void _showSoundPickerSheet(TimerItemModel timer, VisualTimerService service) {
     showModalBottomSheet(
       context: context,
@@ -918,8 +1195,10 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
+            final sounds = service.allSounds;
+
             return Container(
-              height: MediaQuery.of(context).size.height * 0.65,
+              height: MediaQuery.of(context).size.height * 0.78,
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
@@ -936,16 +1215,18 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Sayaç Bitince Çalacak Müzik',
-                          style: TextStyle(
-                            color: Color(0xFF0F172A),
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
+                        const Expanded(
+                          child: Text(
+                            'Sayaç Bitince Çalacak Zil Sesi',
+                            style: TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         IconButton(
@@ -958,31 +1239,117 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
                       ],
                     ),
                   ),
+
+                  // ─── Yeni Zil Sesi Ekleme Butonları ───
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFEFF6FF),
+                              foregroundColor: const Color(0xFF1D4ED8),
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(color: Color(0xFF93C5FD)),
+                              ),
+                            ),
+                            icon: const Icon(Icons.audio_file_rounded, size: 20),
+                            label: const Text(
+                              'Müzik Ekle',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                            ),
+                            onPressed: () => _pickAudioFileAndAdd(
+                              timer,
+                              service,
+                              () => setSheetState(() {}),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFDF2F8),
+                              foregroundColor: const Color(0xFFBE185D),
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(color: Color(0xFFF9A8D4)),
+                              ),
+                            ),
+                            icon: const Icon(Icons.mic_rounded, size: 20),
+                            label: const Text(
+                              'Ses Kaydet',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                            ),
+                            onPressed: () => _showVoiceRecordDialog(
+                              timer,
+                              service,
+                              () => setSheetState(() {}),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
                   const Divider(color: Color(0xFFE2E8F0), height: 1),
                   Expanded(
                     child: ListView.separated(
                       padding: const EdgeInsets.all(16),
-                      itemCount: kAvailableSounds.length,
+                      itemCount: sounds.length,
                       separatorBuilder: (_, _) => const Divider(color: Color(0xFFE2E8F0), height: 1),
                       itemBuilder: (context, index) {
-                        final sound = kAvailableSounds[index];
+                        final sound = sounds[index];
                         final isSelected = timer.soundKey == sound.key;
 
                         return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           leading: CircleAvatar(
                             backgroundColor: isSelected
                                 ? const Color(0xFFDCFCE7)
-                                : const Color(0xFFF1F5F9),
-                            foregroundColor: isSelected ? const Color(0xFF16A34A) : const Color(0xFF64748B),
+                                : (sound.isCustom ? const Color(0xFFF3E8FF) : const Color(0xFFF1F5F9)),
+                            foregroundColor: isSelected
+                                ? const Color(0xFF16A34A)
+                                : (sound.isCustom ? const Color(0xFF7C3AED) : const Color(0xFF64748B)),
                             child: Icon(sound.icon, size: 20),
                           ),
-                          title: Text(
-                            sound.title,
-                            style: TextStyle(
-                              color: isSelected ? const Color(0xFF16A34A) : const Color(0xFF0F172A),
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            ),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  sound.title,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isSelected ? const Color(0xFF16A34A) : const Color(0xFF0F172A),
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (sound.isCustom) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF3E8FF),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'Özel',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF7C3AED),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           subtitle: Text(
                             sound.description,
@@ -998,12 +1365,22 @@ class _VisualTimerScreenState extends State<VisualTimerScreen> with TickerProvid
                                   service.previewSound(sound);
                                 },
                               ),
+                              if (sound.isCustom)
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 22),
+                                  tooltip: 'Özel Sesi Sil',
+                                  onPressed: () async {
+                                    service.stopPreviewSound();
+                                    await service.removeCustomSound(sound.key);
+                                    setSheetState(() {});
+                                  },
+                                ),
                               if (isSelected)
                                 const Icon(Icons.check_rounded, color: Color(0xFF16A34A)),
                             ],
                           ),
                           onTap: () {
-                            service.setTimerSound(timer, sound.key, sound.title);
+                            service.setTimerSoundOption(timer, sound);
                             setSheetState(() {});
                             service.previewSound(sound);
                           },

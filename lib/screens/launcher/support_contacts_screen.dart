@@ -6,6 +6,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 class SupportContactsScreen extends StatefulWidget {
   const SupportContactsScreen({super.key});
@@ -28,6 +29,7 @@ class _SupportContactsScreenState extends State<SupportContactsScreen> {
     super.initState();
     _initTts();
     _loadContacts();
+    ModuleGuideHelper.showOnScreenOpen(context, 'support_contacts');
   }
 
   Future<void> _loadContacts() async {
@@ -369,6 +371,7 @@ class _SupportContactsScreenState extends State<SupportContactsScreen> {
           ],
         ),
         actions: [
+          const ModuleGuideInfoButton(moduleKey: 'support_contacts'),
           IconButton(
             icon: const Icon(Icons.person_add_alt_1_rounded, color: AppColors.buttonIndigo),
             tooltip: 'Yeni Destek Kişisi Ekle',

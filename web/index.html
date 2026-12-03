@@ -1,19 +1,6 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
@@ -32,17 +19,346 @@
   <title>ozel_app</title>
   <link rel="manifest" href="manifest.json">
 </head>
+<body>
   <!-- Tesseract.js for In-Browser Client-Side Web OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script>
+    window._ocrWorkerPromise = null;
+
+    window._getOcrWorker = async function() {
+      if (!window._ocrWorkerPromise) {
+        window._ocrWorkerPromise = Tesseract.createWorker(['tur', 'eng']);
+      }
+      try {
+        return await window._ocrWorkerPromise;
+      } catch (e) {
+        window._ocrWorkerPromise = null;
+        throw e;
+      }
+    };
+
+    window._loadHtmlImage = function(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        if (url && !url.startsWith('blob:') && !url.startsWith('data:')) {
+          img.crossOrigin = 'anonymous';
+        }
+        img.onload = () => resolve(img);
+        img.onerror = (e) => reject(e);
+        img.src = url;
+      });
+    };
+
+    // Satir/sutun yogunluk projeksiyonu ile aykiri piksellere dayanikli kirmizi etiket tespiti
+    window._findRedLabelBox = function(img) {
+      const natW = img.naturalWidth || img.width || 1;
+      const natH = img.naturalHeight || img.height || 1;
+      const sw = 180;
+      const sh = Math.max(1, Math.round(natH * (sw / natW)));
+      const c = document.createElement('canvas');
+      c.width = sw;
+      c.height = sh;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, sw, sh);
+      const d = ctx.getImageData(0, 0, sw, sh).data;
+
+      const rowCnt = new Int32Array(sh);
+      const colCnt = new Int32Array(sw);
+      let totalRed = 0;
+
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const i = (y * sw + x) * 4;
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          if (r > 135 && (r - g) > 55 && (r - b) > 55) {
+            rowCnt[y]++;
+            colCnt[x]++;
+            totalRed++;
+          }
+        }
+      }
+
+      if (totalRed / Math.max(1, sw * sh) < 0.035) return null;
+
+      let maxR = 0, maxC = 0;
+      for (let y = 0; y < sh; y++) if (rowCnt[y] > maxR) maxR = rowCnt[y];
+      for (let x = 0; x < sw; x++) if (colCnt[x] > maxC) maxC = colCnt[x];
+
+      let y0 = 0, y1 = sh - 1, x0 = 0, x1 = sw - 1;
+      for (let y = 0; y < sh; y++) { if (rowCnt[y] > maxR * 0.28) { y0 = y; break; } }
+      for (let y = sh - 1; y >= 0; y--) { if (rowCnt[y] > maxR * 0.28) { y1 = y; break; } }
+      for (let x = 0; x < sw; x++) { if (colCnt[x] > maxC * 0.28) { x0 = x; break; } }
+      for (let x = sw - 1; x >= 0; x--) { if (colCnt[x] > maxC * 0.28) { x1 = x; break; } }
+
+      const bw = Math.max(1, x1 - x0);
+      const bh = Math.max(1, y1 - y0);
+      // Kutu icindeki gercek kirmizi doluluk oranini olc (kirmizi yazi/kutu vs dolu kirmizi etiket ayrimi!)
+      let insideRed = 0;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const i = (y * sw + x) * 4;
+          if (d[i] > 135 && (d[i] - d[i + 1]) > 55 && (d[i] - d[i + 2]) > 55) insideRed++;
+        }
+      }
+      const fillRatio = insideRed / (bw * bh);
+      if (fillRatio < 0.32 || bw < 35 || bh < 22) return null;
+
+      // Ust kenardan egim acisi tahmini (-18..+18 derece)
+      let sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0;
+      const xs = Math.round(x0 + bw * 0.15);
+      const xe = Math.round(x1 - bw * 0.15);
+      for (let x = xs; x <= xe; x++) {
+        for (let y = y0; y <= y1; y++) {
+          const i = (y * sw + x) * 4;
+          if (d[i] > 135 && (d[i] - d[i + 1]) > 55 && (d[i] - d[i + 2]) > 55) {
+            sx += x; sy += y; sxx += x * x; sxy += x * y; n++;
+            break;
+          }
+        }
+      }
+      let angle = 0;
+      if (n > 10) {
+        const den = n * sxx - sx * sx;
+        if (Math.abs(den) > 1e-6) {
+          angle = Math.atan((n * sxy - sx * sy) / den);
+          const maxAng = 18 * Math.PI / 180;
+          if (angle > maxAng) angle = maxAng;
+          if (angle < -maxAng) angle = -maxAng;
+        }
+      }
+
+      const padX = Math.round(bw * 0.04);
+      const padY = Math.round(bh * 0.05);
+      const rx = Math.max(0, x0 - padX) / sw;
+      const ry = Math.max(0, y0 - padY) / sh;
+      const rw = Math.min(sw, x1 + padX) / sw - rx;
+      const rh = Math.min(sh, y1 + padY) / sh - ry;
+      return { rx, ry, rw, rh, angle, fillRatio };
+    };
+
+    // Yumusak 2nd..98th percentile kontrastli kirpma (Otsu/sharpen bozulmasi olmadan!)
+    window._renderCrop = function(img, opts) {
+      const nw = img.naturalWidth || img.width || 1;
+      const nh = img.naturalHeight || img.height || 1;
+      const rx = opts.rx ?? 0;
+      const ry = opts.ry ?? 0;
+      const rw = opts.rw ?? 1;
+      const rh = opts.rh ?? 1;
+      const sx = Math.round(rx * nw);
+      const sy = Math.round(ry * nh);
+      const sw = Math.max(1, Math.round(rw * nw));
+      const sh = Math.max(1, Math.round(rh * nh));
+
+      const targetW = opts.targetWidth || 1100;
+      const sc = Math.min(3.0, Math.max(1.0, targetW / Math.max(1, sw)));
+      const w = Math.max(1, Math.round(sw * sc));
+      const h = Math.max(1, Math.round(sh * sc));
+
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+
+      if (opts.angle && Math.abs(opts.angle) > 0.02) {
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+        ctx.rotate(-opts.angle);
+        ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      } else {
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+      }
+
+      if (opts.channel && opts.channel !== 'color') {
+        const id = ctx.getImageData(0, 0, w, h);
+        const d = id.data;
+        const nPix = w * h;
+        const vals = new Uint8Array(nPix);
+        const hist = new Uint32Array(256);
+
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const v = (opts.channel === 'red')
+            ? d[i]
+            : Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          vals[p] = v;
+          hist[v]++;
+        }
+
+        // 2nd .. 98th percentile (aykiri parlak/siyah noktalardan etkilenmez)
+        const loTarget = Math.floor(nPix * 0.02);
+        const hiTarget = Math.floor(nPix * 0.98);
+        let acc = 0, lo = 0, hi = 255;
+        for (let b = 0; b < 256; b++) {
+          acc += hist[b];
+          if (acc >= loTarget) { lo = b; break; }
+        }
+        acc = 0;
+        for (let b = 0; b < 256; b++) {
+          acc += hist[b];
+          if (acc >= hiTarget) { hi = b; break; }
+        }
+        const rng = Math.max(1, hi - lo);
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          let v = Math.round(((vals[p] - lo) * 255) / rng);
+          if (v < 0) v = 0;
+          if (v > 255) v = 255;
+          d[i] = d[i + 1] = d[i + 2] = v;
+          d[i + 3] = 255;
+        }
+        ctx.putImageData(id, 0, 0);
+      }
+
+      return {
+        dataUrl: c.toDataURL('image/png'),
+        width: w,
+        height: h,
+        cropOffsetX: rx,
+        cropOffsetY: ry,
+        cropScaleX: rw,
+        cropScaleY: rh
+      };
+    };
+
+    window._extractLinesFromResult = function(res, prep, passName) {
+      const lines = [];
+      const data = res && res.data ? res.data : {};
+      const collected = [];
+
+      if (Array.isArray(data.lines) && data.lines.length > 0) {
+        for (const l of data.lines) collected.push(l);
+      } else if (Array.isArray(data.blocks)) {
+        for (const b of data.blocks) {
+          for (const p of (b.paragraphs || [])) {
+            for (const l of (p.lines || [])) collected.push(l);
+          }
+        }
+      }
+
+      const imgW = Math.max(1, prep.width || 1);
+      const imgH = Math.max(1, prep.height || 1);
+      const offX = prep.cropOffsetX || 0;
+      const offY = prep.cropOffsetY || 0;
+      const scX = prep.cropScaleX || 1;
+      const scY = prep.cropScaleY || 1;
+
+      for (const line of collected) {
+        const txt = (line.text || '').replace(/\s+/g, ' ').trim();
+        if (!txt) continue;
+        const bbox = line.bbox || { x0: 0, y0: 0, x1: 0, y1: 0 };
+        lines.push({
+          text: txt,
+          left: offX + ((bbox.x0 || 0) / imgW) * scX,
+          top: offY + ((bbox.y0 || 0) / imgH) * scY,
+          width: (Math.max(0, (bbox.x1 || 0) - (bbox.x0 || 0)) / imgW) * scX,
+          height: (Math.max(0, (bbox.y1 || 0) - (bbox.y0 || 0)) / imgH) * scY,
+          confidence: line.confidence || 0,
+          pass: passName
+        });
+      }
+      return lines;
+    };
+
+    window._runPass = async function(worker, prep, passName, psm) {
+      if (psm) {
+        try { await worker.setParameters({ tessedit_pageseg_mode: String(psm) }); } catch (_) {}
+      }
+      const res = await worker.recognize(prep.dataUrl);
+      const lines = window._extractLinesFromResult(res, prep, passName);
+      const text = (res && res.data && res.data.text) ? res.data.text.trim() : '';
+      return { lines, text };
+    };
+
+    window.ocrRecognizeStructured = async function(imageUrl) {
+      try {
+        const worker = await window._getOcrWorker();
+        let allLines = [];
+        let textParts = [];
+
+        try {
+          const img = await window._loadHtmlImage(imageUrl);
+          const rbox = window._findRedLabelBox(img);
+
+          if (rbox) {
+            // KIRMIZI INDIRIM ETIKETI (Foto 1 ve 2 gibi): Kirmizi kanal + egim duzeltmeli, duz ve tam gecis
+            const p1Prep = window._renderCrop(img, {
+              rx: rbox.rx, ry: rbox.ry, rw: rbox.rw, rh: rbox.rh,
+              channel: 'red', angle: rbox.angle, targetWidth: 1050
+            });
+            const p1 = await window._runPass(worker, p1Prep, 'redDeskew', 6);
+            allLines = allLines.concat(p1.lines);
+            if (p1.text) textParts.push(p1.text);
+
+            const p2Prep = window._renderCrop(img, {
+              rx: rbox.rx, ry: rbox.ry, rw: rbox.rw, rh: rbox.rh,
+              channel: 'red', angle: 0, targetWidth: 1050
+            });
+            const p2 = await window._runPass(worker, p2Prep, 'redFlat', 6);
+            allLines = allLines.concat(p2.lines);
+            if (p2.text) textParts.push(p2.text);
+
+            const p3Prep = window._renderCrop(img, {
+              rx: 0, ry: 0, rw: 1, rh: 1,
+              channel: 'red', angle: 0, targetWidth: 1200
+            });
+            const p3 = await window._runPass(worker, p3Prep, 'redFull', 3);
+            allLines = allLines.concat(p3.lines);
+            if (p3.text) textParts.push(p3.text);
+          } else {
+            // BEYAZ / SARI RAF ETIKETI VEYA MARKET FISI
+            // 1. Gecis: Tam goruntu temiz gri + yumusak kontrast (PSM 3)
+            const fullPrep = window._renderCrop(img, {
+              rx: 0, ry: 0, rw: 1, rh: 1,
+              channel: 'gray', angle: 0, targetWidth: 1200
+            });
+            const p1 = await window._runPass(worker, fullPrep, 'fullGray', 3);
+            allLines = allLines.concat(p1.lines);
+            if (p1.text) textParts.push(p1.text);
+
+            // 2. Gecis: Ust-orta etiket bandina yakinlasma (uzak/kucuk raf etiketleri icin)
+            const shelfPrep = window._renderCrop(img, {
+              rx: 0.16, ry: 0.22, rw: 0.68, rh: 0.30,
+              channel: 'gray', angle: 0, targetWidth: 1150
+            });
+            const p2 = await window._runPass(worker, shelfPrep, 'shelfZoom', 6);
+            allLines = allLines.concat(p2.lines);
+            if (p2.text) textParts.push(p2.text);
+
+            // 3. Gecis: Orta raf etiketi renkli yakinlastirma (hafif bulanik kucuk etiketler icin)
+            const shelfColorPrep = window._renderCrop(img, {
+              rx: 0.26, ry: 0.32, rw: 0.50, rh: 0.20,
+              channel: 'color', angle: 0, targetWidth: 1100
+            });
+            const p3 = await window._runPass(worker, shelfColorPrep, 'shelfColor', 6);
+            allLines = allLines.concat(p3.lines);
+            if (p3.text) textParts.push(p3.text);
+          }
+        } catch (prepErr) {
+          console.warn("On-isleme atlandi, dogrudan Tesseract calistiriliyor:", prepErr);
+          const rawRes = await worker.recognize(imageUrl);
+          if (rawRes && rawRes.data && rawRes.data.text && rawRes.data.text.trim()) {
+            textParts.push(rawRes.data.text.trim());
+          }
+        }
+
+        const combined = textParts.join('\n');
+        console.log("Web Structured OCR tamamlandi:", allLines.length, "satir");
+        return JSON.stringify({
+          rawText: combined,
+          lines: allLines
+        });
+      } catch (err) {
+        console.error("Web Structured OCR hatası:", err);
+        return JSON.stringify({ rawText: "", lines: [] });
+      }
+    };
+
     window.ocrRecognizeImage = async function(imageUrl) {
       try {
-        console.log("OCR Tesseract başlatılıyor...");
-        const worker = await Tesseract.createWorker(['tur', 'eng']);
-        const res = await worker.recognize(imageUrl);
-        await worker.terminate();
-        console.log("OCR Tesseract sonucu:", res.data.text);
-        return res.data.text || "";
+        const jsonStr = await window.ocrRecognizeStructured(imageUrl);
+        const parsed = JSON.parse(jsonStr);
+        return parsed.rawText || "";
       } catch (err) {
         console.error("OCR Tesseract hatası:", err);
         return "";

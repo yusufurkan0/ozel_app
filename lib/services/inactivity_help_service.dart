@@ -31,9 +31,7 @@ class InactivityHelpService {
   }
 
   void _speak(String text) async {
-    try {
-      await _tts.speak(text);
-    } catch (_) {}
+    // Otomatik konuşan bot sesi kaldırıldı.
   }
 
   void start(BuildContext context) {

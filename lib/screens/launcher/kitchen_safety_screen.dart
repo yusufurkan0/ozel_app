@@ -4,6 +4,7 @@ import '../../data/lezzet_plus_recipes.dart';
 import '../../models/kitchen_recipe.dart';
 import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 import 'kitchen_recipe_detail_screen.dart';
 
 class KitchenSafetyScreen extends StatefulWidget {
@@ -60,6 +61,7 @@ class _KitchenSafetyScreenState extends State<KitchenSafetyScreen>
     _recipes = LezzetPlusRecipes.getRecipes();
     _initTts();
     _syncRemoteRecipes();
+    ModuleGuideHelper.showOnScreenOpen(context, 'kitchen');
   }
 
   Future<void> _syncRemoteRecipes() async {
@@ -203,6 +205,9 @@ class _KitchenSafetyScreenState extends State<KitchenSafetyScreen>
             ),
           ],
         ),
+        actions: const [
+          ModuleGuideInfoButton(moduleKey: 'kitchen'),
+        ],
         bottom: TabBar(
           controller: _tabCtrl,
           labelColor: Colors.orange.shade800,

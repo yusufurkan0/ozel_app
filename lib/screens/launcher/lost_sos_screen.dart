@@ -5,6 +5,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 class LostSosScreen extends StatefulWidget {
   const LostSosScreen({super.key});
@@ -33,6 +34,7 @@ class _LostSosScreenState extends State<LostSosScreen> {
     super.initState();
     _initTts();
     _loadEmergencyInfo();
+    ModuleGuideHelper.showOnScreenOpen(context, 'lost_sos');
   }
 
   Future<void> _loadEmergencyInfo() async {
@@ -1022,6 +1024,7 @@ class _LostSosScreenState extends State<LostSosScreen> {
           ],
         ),
         actions: [
+          const ModuleGuideInfoButton(moduleKey: 'lost_sos'),
           IconButton(
             icon: const Icon(Icons.volume_up_rounded, color: Colors.red),
             tooltip: 'Sesli Rehber',

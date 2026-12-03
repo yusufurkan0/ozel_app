@@ -10,9 +10,54 @@ import '../../services/inactivity_help_service.dart';
 import '../../services/ocr_translation_service.dart';
 import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 class CashLedgerScreen extends StatefulWidget {
   const CashLedgerScreen({super.key});
+
+  /// Türk fiyat metnini (örn: "25", "25,00", "24,90", "1.449,50") double tutara çevirir.
+  static double? parsePriceInput(String input) {
+    final cleaned = input
+        .trim()
+        .replaceAll('₺', '')
+        .replaceAll('TL', '')
+        .replaceAll('tl', '')
+        .replaceAll(' ', '');
+    if (cleaned.isEmpty) return null;
+
+    String normalized = cleaned;
+    if (cleaned.contains(',') && cleaned.contains('.')) {
+      normalized = cleaned.replaceAll('.', '').replaceAll(',', '.');
+    } else if (cleaned.contains(',')) {
+      normalized = cleaned.replaceAll(',', '.');
+    } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(cleaned)) {
+      normalized = cleaned.replaceAll('.', '');
+    }
+    final value = double.tryParse(normalized);
+    if (value == null || value <= 0) return null;
+    return value;
+  }
+
+  /// Kuruşlu (küsuratlı) fiyatı bir üst tam TL'ye yuvarlar; tam fiyatlarda yuvarlama yapmaz.
+  /// Örn: 25 -> 25, 25.00 -> 25, 95.00 -> 95, 24.90 -> 25, 19.50 -> 20.
+  static int roundCashPrice(double price) {
+    if (price <= 0) return 0;
+    final kurus = (price * 100).round();
+    final lira = kurus ~/ 100;
+    final remainderKurus = kurus % 100;
+    return remainderKurus > 0 ? lira + 1 : lira;
+  }
+
+  /// Fiyatı Türkçe biçimde yazar ("25" veya "24,90").
+  static String formatPriceTr(num price) {
+    final kurus = (price.toDouble() * 100).round();
+    if (kurus % 100 == 0) {
+      return '${kurus ~/ 100}';
+    }
+    final lira = kurus ~/ 100;
+    final rem = (kurus % 100).toString().padLeft(2, '0');
+    return '$lira,$rem';
+  }
 
   @override
   State<CashLedgerScreen> createState() => _CashLedgerScreenState();
@@ -40,7 +85,9 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
   }
 
   int get _effectiveBillAmount =>
-      (_scannedReceiptTotal != null ? _scannedReceiptTotal!.ceil() : _totalRoundedBill);
+      (_scannedReceiptTotal != null
+          ? CashLedgerScreen.roundCashPrice(_scannedReceiptTotal!)
+          : _totalRoundedBill);
 
   bool get _isMoneyInsufficient => _totalWalletBalance < _effectiveBillAmount;
 
@@ -71,6 +118,7 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
   // Alışveriş Modu Durumları
   bool _isShoppingMode = false;
   final List<Map<String, dynamic>> _cartItems = [];
+  final List<Map<String, dynamic>> _shoppingHistory = [];
   bool _showPaymentGuidance = false;
   Map<int, int> _suggestedPaymentNotes = {};
   int _totalRoundedBill = 0;
@@ -154,6 +202,7 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
     _initTts();
     _inactivityHelp = InactivityHelpService();
     _loadWalletData();
+    ModuleGuideHelper.showOnScreenOpen(context, 'cash_ledger');
   }
 
   void _initTts() async {
@@ -164,9 +213,7 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
   }
 
   void _speak(String text) async {
-    try {
-      await _tts.speak(text);
-    } catch (_) {}
+    // Otomatik konuşan bot sesi kaldırıldı; kullanıcı üstteki ses (🔊) ikonundan isteğe bağlı dinleyebilir.
   }
 
   String _calculateCurrentWeekLabel() {
@@ -312,6 +359,19 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
         });
       }
 
+      // Yapılan Nakit Alışveriş Geçmişini Yükle
+      final historyStr = prefs.getString('cash_ledger_shopping_history_v1');
+      if (historyStr != null && historyStr.isNotEmpty) {
+        try {
+          final List<dynamic> decodedHist = jsonDecode(historyStr);
+          setState(() {
+            _shoppingHistory
+              ..clear()
+              ..addAll(decodedHist.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+          });
+        } catch (_) {}
+      }
+
       setState(() {
         _currentWeekLabel = _calculateCurrentWeekLabel();
       });
@@ -341,6 +401,13 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
       final Map<String, int> toSave = {};
       _walletCounts.forEach((k, v) => toSave[k.toString()] = v);
       await prefs.setString('user_wallet_counts', jsonEncode(toSave));
+    } catch (_) {}
+  }
+
+  Future<void> _saveShoppingHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('cash_ledger_shopping_history_v1', jsonEncode(_shoppingHistory));
     } catch (_) {}
   }
 
@@ -381,175 +448,186 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: Container(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.all(22),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Text('Yeni Ürün Ekle 🛍️', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                  ),
-                  IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(ctx)),
-                ],
-              ),
-              const SizedBox(height: 8),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final parsedPrice = CashLedgerScreen.parsePriceInput(priceCtrl.text);
+          final previewRounded = parsedPrice != null ? CashLedgerScreen.roundCashPrice(parsedPrice) : 0;
+          final isRoundedUp = parsedPrice != null && previewRounded > parsedPrice;
 
-              // Kamerayla Fiyat Etiketi Tara Butonu
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF2563EB),
-                    side: const BorderSide(color: Color(0xFF3B82F6), width: 1.5),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF2563EB)),
-                  label: const Text('Fiyat Etiketini Kamerayla Tara 📸', style: TextStyle(fontWeight: FontWeight.bold)),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _showPriceTagScanDialog();
-                  },
-                ),
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              const SizedBox(height: 12),
-
-              // Virgülün Solu Görsel İpucu Kartı
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFBFDBFE)),
-                ),
-                child: Row(
+              padding: const EdgeInsets.all(22),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF3B82F6), width: 2),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text('Yeni Ürün Ekle 🛍️', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                        ),
+                        IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(ctx)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Kamerayla Fiyat Etiketi Tara Butonu
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF2563EB),
+                          side: const BorderSide(color: Color(0xFF3B82F6), width: 1.5),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF2563EB)),
+                        label: const Text('Fiyat Etiketini Kamerayla Tara 📸', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showPriceTagScanDialog();
+                        },
                       ),
-                      child: const Row(
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Yuvarlama İpucu Kartı
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Row(
                         children: [
-                          Text('24', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF2563EB))),
-                          Text(',90 TL', style: TextStyle(fontSize: 16, color: Color(0xFF94A3B8))),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFF3B82F6), width: 2),
+                            ),
+                            child: const Column(
+                              children: [
+                                Text('25 TL → 25', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF16A34A))),
+                                Text('24,90 → 25', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF2563EB))),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Tam tutar değişmez (25 → 25 TL).\nKuruş varsa üst liraya yuvarlanır (24,90 → 25 TL).',
+                              style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Fiyat etiketindeki virgülün SOLUNDAKİ rakamı girin.\n(Örn: 24,90 için 24 yazın)',
-                        style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                    const SizedBox(height: 16),
+
+                    TextField(
+                      controller: nameCtrl,
+                      maxLength: 50,
+                      inputFormatters: [LengthLimitingTextInputFormatter(50)],
+                      decoration: InputDecoration(
+                        labelText: 'Ürün Adı',
+                        hintText: 'Örn: Ekmek, Süt, Çikolata',
+                        counterText: '',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    TextField(
+                      controller: priceCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      autofocus: true,
+                      maxLength: 10,
+                      onChanged: (_) => setModalState(() {}),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: 'Ürün Fiyatı (TL)',
+                        hintText: 'Örn: 25 veya 24,90',
+                        prefixText: '₺ ',
+                        counterText: '',
+                        suffixText: parsedPrice != null
+                            ? (isRoundedUp ? '➔ $previewRounded TL' : '= $previewRounded TL')
+                            : 'TL',
+                        suffixStyle: const TextStyle(color: Color(0xFF16A34A), fontWeight: FontWeight.bold),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        icon: const Icon(Icons.add_shopping_cart_rounded),
+                        label: Text(
+                          parsedPrice != null ? 'Sepete Ekle ($previewRounded TL) ✅' : 'Sepete Ekle ✅',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                        onPressed: () {
+                          final rawPrice = CashLedgerScreen.parsePriceInput(priceCtrl.text);
+                          if (rawPrice != null && rawPrice > 0) {
+                            final roundedPrice = CashLedgerScreen.roundCashPrice(rawPrice);
+                            final itemName = nameCtrl.text.trim().isEmpty ? 'Ürün' : nameCtrl.text.trim();
+                            setState(() {
+                              _cartItems.add({
+                                'name': itemName,
+                                'rawPrice': rawPrice,
+                                'roundedPrice': roundedPrice,
+                              });
+                            });
+                            Navigator.pop(ctx);
+                            _inactivityHelp.reset(context);
+                            final newTotal = _cartItems.fold<int>(0, (sum, i) => sum + (i['roundedPrice'] as int));
+                            if (newTotal > _totalWalletBalance) {
+                              final missing = newTotal - _totalWalletBalance;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: const Color(0xFFDC2626),
+                                  content: Text('PARA YETMEDİ! ₺$missing Eksik (Sepet: ₺$newTotal / Cüzdan: ₺$_totalWalletBalance) ❌'),
+                                  duration: const Duration(seconds: 4),
+                                ),
+                              );
+                            }
+                          }
+                        },
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-
-              TextField(
-                controller: nameCtrl,
-                maxLength: 50,
-                inputFormatters: [LengthLimitingTextInputFormatter(50)],
-                decoration: InputDecoration(
-                  labelText: 'Ürün Adı',
-                  hintText: 'Örn: Ekmek, Süt, Çikolata',
-                  counterText: '',
-                  filled: true,
-                  fillColor: const Color(0xFFF8FAFC),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                autofocus: true,
-                maxLength: 6,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(6),
-                ],
-                decoration: InputDecoration(
-                  labelText: 'Virgülün Solundaki Tutar (TL)',
-                  hintText: 'Örn: 24',
-                  prefixText: '₺ ',
-                  counterText: '',
-                  suffixText: '+ 1 TL Yuvarlama',
-                  suffixStyle: const TextStyle(color: Color(0xFF16A34A), fontWeight: FontWeight.bold),
-                  filled: true,
-                  fillColor: const Color(0xFFF8FAFC),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF16A34A),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  icon: const Icon(Icons.add_shopping_cart_rounded),
-                  label: const Text('Sepete Ekle (+1 TL)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  onPressed: () {
-                    final rawPrice = int.tryParse(priceCtrl.text.trim()) ?? 0;
-                    if (rawPrice > 0) {
-                      final roundedPrice = rawPrice + 1; // 1 TL yuvarlama kuralı
-                      final itemName = nameCtrl.text.trim().isEmpty ? 'Ürün' : nameCtrl.text.trim();
-                      setState(() {
-                        _cartItems.add({
-                          'name': itemName,
-                          'rawPrice': rawPrice,
-                          'roundedPrice': roundedPrice,
-                        });
-                      });
-                      Navigator.pop(ctx);
-                      _inactivityHelp.reset(context);
-                      final newTotal = _cartItems.fold<int>(0, (sum, i) => sum + (i['roundedPrice'] as int));
-                      if (newTotal > _totalWalletBalance) {
-                        final missing = newTotal - _totalWalletBalance;
-                        _speak('Para yetmedi! $itemName eklendi, sepet $newTotal lira oldu ancak cüzdanında $_totalWalletBalance lira var. $missing lira eksik!');
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            backgroundColor: const Color(0xFFDC2626),
-                            content: Text('PARA YETMEDİ! ₺$missing Eksik (Sepet: ₺$newTotal / Cüzdan: ₺$_totalWalletBalance) ❌'),
-                            duration: const Duration(seconds: 4),
-                          ),
-                        );
-                      } else {
-                        _speak('$itemName eklendi. $rawPrice lira, 1 lira yuvarlanarak $roundedPrice lira hesaplandı.');
-                      }
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
-    ),
-  );
-}
+    );
+  }
 
   void _finishShopping() {
     if (_cartItems.isEmpty) {
@@ -685,36 +763,6 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                   _processPriceTagFromImage(ImageSource.camera);
                 },
               ),
-              const SizedBox(height: 10),
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.photo_library_rounded, color: Color(0xFF16A34A)),
-                ),
-                title: const Text('Galeriden Etiket Görseli Seç 🖼️', style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('Daha önce çekilmiş fiyat etiketini yükle'),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE2E8F0))),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _processPriceTagFromImage(ImageSource.gallery);
-                },
-              ),
-              const SizedBox(height: 10),
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.label_important_rounded, color: Color(0xFFD97706)),
-                ),
-                title: const Text('Örnek Fiyat Etiketiyle Test Et 🏷️', style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('Kamera olmadan hızlı 24,90 TL etiket simülasyonu'),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFFDE68A))),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _simulatePriceTagScan();
-                },
-              ),
             ],
           ),
         ),
@@ -727,9 +775,9 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
       final picker = ImagePicker();
       final photo = await picker.pickImage(
         source: source,
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 85,
+        maxWidth: 2400,
+        maxHeight: 3200,
+        imageQuality: 95,
       );
       if (photo == null) return;
 
@@ -747,333 +795,288 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                 Text('🔍 Fiyat etiketi taranıyor...', style: TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
-            duration: Duration(milliseconds: 1500),
+            duration: Duration(seconds: 6),
             backgroundColor: Color(0xFF2563EB),
             behavior: SnackBarBehavior.floating,
           ),
         );
       }
 
-      final rawText = await OcrTranslationService().recognizeText(photo.path);
+      final scanResult = await OcrTranslationService().scanPriceTagOrReceipt(photo.path);
       if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      final tagData = _extractPriceFromTag(rawText);
 
-      setState(() {
-      });
+      final rawPrice = scanResult.primaryPrice ?? 0.0;
+      final roundedPrice = CashLedgerScreen.roundCashPrice(rawPrice);
 
+      if (!mounted) return;
       _showDetectedPriceTagConfirmation(
         imagePath: photo.path,
-        rawText: rawText,
-        name: tagData['name'] as String,
-        rawPrice: tagData['rawPrice'] as int,
-        roundedPrice: tagData['roundedPrice'] as int,
+        rawText: scanResult.rawText,
+        name: scanResult.detectedName,
+        rawPrice: rawPrice,
+        roundedPrice: roundedPrice,
+        candidates: scanResult.candidates,
+        isReceipt: scanResult.isReceipt,
       );
-    } catch (_) {
-      _simulatePriceTagScan();
-    }
-  }
-
-  void _simulatePriceTagScan() {
-    const rawText = "DOĞAL SÜT 1L\nFİYAT: 24,90 TL\nKDV DAHİL";
-    final tagData = _extractPriceFromTag(rawText);
-
-    setState(() {
-    });
-
-    _showDetectedPriceTagConfirmation(
-      imagePath: null,
-      rawText: rawText,
-      name: tagData['name'] as String,
-      rawPrice: tagData['rawPrice'] as int,
-      roundedPrice: tagData['roundedPrice'] as int,
-    );
-  }
-
-  Map<String, dynamic> _extractPriceFromTag(String rawText) {
-    String detectedName = 'Market Ürünü';
-    int rawPrice = 0;
-
-    if (rawText.isNotEmpty) {
-      final upper = _normalizeTurkishForOcr(rawText);
-
-      // FİŞ TESPİTİ: Eğer kullanıcı "Fiyat Tara" ile tüm fişi okuttuysa,
-      // tek bir ürün yerine fişin genel toplamını (örn: 427 TL) yakala!
-      final isReceipt = upper.contains('FİS NO') ||
-          upper.contains('FIS NO') ||
-          upper.contains('FİŞ NO') ||
-          upper.contains('TOPLAM') ||
-          upper.contains('TOPKDV') ||
-          upper.contains('KURUMLAR V.D') ||
-          upper.contains('KASİYER') ||
-          upper.contains('KASIYER');
-
-      if (isReceipt) {
-        if (upper.contains('SOK') || upper.contains('ŞOK')) {
-          detectedName = 'ŞOK Market Fişi 🧾';
-        } else if (upper.contains('BIM') || upper.contains('BİM')) {
-          detectedName = 'BİM Market Fişi 🧾';
-        } else if (upper.contains('A101')) {
-          detectedName = 'A101 Market Fişi 🧾';
-        } else if (upper.contains('MIGROS') || upper.contains('MİGROS')) {
-          detectedName = 'Migros Market Fişi 🧾';
-        } else {
-          detectedName = 'Market Alışveriş Fişi 🧾';
-        }
-
-        // Fişin genel toplamını (virgülün solunu) al
-        final receiptTotal = _extractReceiptTotal(rawText);
-        if (receiptTotal != null && receiptTotal > 0) {
-          rawPrice = receiptTotal.toInt();
-        }
-      }
-
-      // Eğer fiş değilse veya fiş toplamı bulunamadıysa standart raf etiketi analizi yap
-      if (rawPrice <= 0) {
-        final lower = rawText.toLowerCase();
-        const commonItems = [
-          'ekmek', 'süt', 'peynir', 'yoğurt', 'yumurta', 'zeytin', 'makarna',
-          'pirinç', 'çay', 'kahve', 'şeker', 'tuz', 'yağ', 'bisküvi', 'çikolata',
-          'su', 'elma', 'muz', 'domates', 'salatalık', 'patates', 'soğan', 'deterjan',
-          'sabun', 'şampuan', 'diş macunu', 'peçete', 'meyve suyu', 'baget', 'piliç', 'dana'
-        ];
-        for (var item in commonItems) {
-          if (lower.contains(item)) {
-            detectedName = item[0].toUpperCase() + item.substring(1);
-            break;
-          }
-        }
-
-        // Fiyat tespiti (virgülün solu veya tam sayı)
-        final decimalReg = RegExp(r'(\d+)[\.,](\d{1,2})');
-        final matchDecimal = decimalReg.firstMatch(rawText);
-
-        if (matchDecimal != null) {
-          rawPrice = int.tryParse(matchDecimal.group(1)!) ?? 0;
-        } else {
-          final tlReg = RegExp(r'(\d+)\s*(?:TL|₺)');
-          final matchTl = tlReg.firstMatch(rawText);
-          if (matchTl != null) {
-            rawPrice = int.tryParse(matchTl.group(1)!) ?? 0;
-          } else {
-            final numReg = RegExp(r'(\d+)');
-            final matchNum = numReg.firstMatch(rawText);
-            if (matchNum != null) {
-              rawPrice = int.tryParse(matchNum.group(1)!) ?? 0;
-            }
-          }
-        }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Fotoğraf taranırken hata oluştu. Lütfen tekrar deneyin veya elle ekleyin. ($e)'),
+            backgroundColor: const Color(0xFFDC2626),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     }
-
-    if (rawPrice <= 0) {
-      rawPrice = 24;
-    }
-
-    final int roundedPrice = rawPrice + 1;
-
-    return {
-      'name': detectedName,
-      'rawPrice': rawPrice,
-      'roundedPrice': roundedPrice,
-    };
   }
 
   void _showDetectedPriceTagConfirmation({
     required String? imagePath,
     required String rawText,
     required String name,
-    required int rawPrice,
+    required double rawPrice,
     required int roundedPrice,
+    List<double> candidates = const [],
+    bool isReceipt = false,
   }) {
-    final isReceipt = name.contains('Fişi') || name.contains('🧾');
-    _speak('$name okundu. Tutar $rawPrice lira. Bir lira yuvarlama kuralı ile $roundedPrice lira olarak hesaplandı.');
+    final detectedIsReceipt = isReceipt || name.contains('Fişi') || name.contains('🧾');
+
+    final nameCtrl = TextEditingController(text: name);
+    final priceCtrl = TextEditingController(
+      text: rawPrice > 0 ? CashLedgerScreen.formatPriceTr(rawPrice) : '',
+    );
 
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Icon(isReceipt ? Icons.receipt_long_rounded : Icons.camera_alt_rounded, color: const Color(0xFF2563EB), size: 24),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  isReceipt ? 'Alışveriş Fişi Okundu! 🧾' : 'Fiyat Etiketi Okundu! 📸',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          final currentRaw = CashLedgerScreen.parsePriceInput(priceCtrl.text) ?? 0.0;
+          final currentRounded = CashLedgerScreen.roundCashPrice(currentRaw);
+          final isRoundedUp = currentRaw > 0 && currentRounded > currentRaw;
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            title: Row(
+              children: [
+                Icon(
+                  currentRaw > 0
+                      ? (detectedIsReceipt ? Icons.receipt_long_rounded : Icons.camera_alt_rounded)
+                      : Icons.warning_amber_rounded,
+                  color: currentRaw > 0 ? const Color(0xFF2563EB) : const Color(0xFFD97706),
+                  size: 24,
                 ),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      currentRaw > 0
+                          ? (detectedIsReceipt ? 'Alışveriş Fişi Okundu! 🧾' : 'Fiyat Etiketi Okundu! 📸')
+                          : 'Fiyat Net Okunamadı ⚠️',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!kIsWeb && imagePath != null && File(imagePath).existsSync())
-                Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Image.file(File(imagePath), height: 140, fit: BoxFit.cover),
-                  ),
-                )
-              else
-                Container(
-                  width: double.infinity,
-                  constraints: const BoxConstraints(maxHeight: 120),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: SingleChildScrollView(
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!kIsWeb && imagePath != null && File(imagePath).existsSync())
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Image.file(File(imagePath), height: 140, fit: BoxFit.cover),
+                      ),
+                    )
+                  else
+                    Container(
+                      width: double.infinity,
+                      constraints: const BoxConstraints(maxHeight: 110),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            const Icon(Icons.qr_code_scanner_rounded, size: 24, color: Color(0xFF2563EB)),
+                            const SizedBox(height: 4),
+                            Text(
+                              rawText.isNotEmpty ? rawText.trim() : 'Etiket metni okunamadı — lütfen yakından tekrar çekin veya aşağıya yazın.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11, color: Color(0xFF1E3A8A)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+
+                  // Bulunan Alternatif Fiyat Adayları (Tek Dokunuşla Seç)
+                  if (candidates.length > 1) ...[
+                    const Text(
+                      'Etikette Bulunan Fiyatlar (Gerekirse Değiştir):',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: candidates.map((cand) {
+                        final candLabel = CashLedgerScreen.formatPriceTr(cand);
+                        final isSelected = (currentRaw - cand).abs() < 0.005;
+                        return ChoiceChip(
+                          label: Text(
+                            '$candLabel TL',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                              color: isSelected ? Colors.white : const Color(0xFF1E3A8A),
+                            ),
+                          ),
+                          selected: isSelected,
+                          selectedColor: const Color(0xFF2563EB),
+                          backgroundColor: const Color(0xFFEFF6FF),
+                          onSelected: (_) {
+                            setModalState(() {
+                              priceCtrl.text = candLabel;
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
                     child: Column(
                       children: [
-                        const Icon(Icons.qr_code_scanner_rounded, size: 28, color: Color(0xFF2563EB)),
-                        const SizedBox(height: 4),
-                        Text(
-                          rawText.isNotEmpty ? rawText.trim() : 'Etiket / Fiş Okundu',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.5, color: Color(0xFF1E3A8A)),
+                        TextField(
+                          controller: nameCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Ürün Adı',
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: priceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                          ],
+                          onChanged: (_) => setModalState(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Etiket Tutarı (TL)',
+                            hintText: 'Örn: 25 veya 24,90',
+                            suffixText: 'TL',
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                isRoundedUp ? 'Kuruş Yuvarlama:' : 'Sepete Eklenecek Tutar:',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '$currentRounded TL',
+                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5, color: Color(0xFF15803D)),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
-                ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFBBF7D0)),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Text('Ürün:', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF166534), fontSize: 14)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            name,
-                            textAlign: TextAlign.end,
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF166534), fontSize: 15),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 18),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Virgülün Solundaki Rakam:',
-                            style: TextStyle(fontSize: 13, color: Color(0xFF334155), fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE2E8F0),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '$rawPrice TL',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Color(0xFF1E293B)),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            '+1 TL Yuvarlama (Kural):',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFDCFCE7),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '$roundedPrice TL',
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5, color: Color(0xFF15803D)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                ],
               ),
-            ],
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        actions: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF16A34A),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  elevation: 0,
-                ),
-                icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
-                label: const Text('Sepete Ekle & Topla ✅', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    _cartItems.add({
-                      'name': name,
-                      'rawPrice': rawPrice,
-                      'roundedPrice': roundedPrice,
-                    });
-                    if (!_isShoppingMode) {
-                      _isShoppingMode = true;
-                    }
-                  });
-                  final total = _cartItems.fold<int>(0, (sum, i) => sum + (i['roundedPrice'] as int));
-                  if (total > _totalWalletBalance) {
-                    final missing = total - _totalWalletBalance;
-                    _speak('Para yetmedi! $name eklendi, sepet $total lira oldu ancak cüzdanında $_totalWalletBalance lira var. $missing lira eksik!');
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: const Color(0xFFDC2626),
-                        content: Text('PARA YETMEDİ! ₺$missing Eksik (Sepet: ₺$total / Cüzdan: ₺$_totalWalletBalance) ❌'),
-                        duration: const Duration(seconds: 4),
-                      ),
-                    );
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: const Color(0xFF16A34A),
-                        content: Text('$name sepete eklendi! Toplam Harcama: $total TL 🛒'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  }
-                },
-              ),
+            ),
+            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            actions: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      elevation: 0,
+                    ),
+                    icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                    label: const Text('Sepete Ekle & Topla ✅', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                    onPressed: currentRaw > 0
+                        ? () {
+                            final finalName = nameCtrl.text.trim().isEmpty ? 'Market Ürünü' : nameCtrl.text.trim();
+                            Navigator.pop(ctx);
+                            setState(() {
+                              _cartItems.add({
+                                'name': finalName,
+                                'rawPrice': currentRaw,
+                                'roundedPrice': currentRounded,
+                              });
+                              if (!_isShoppingMode) {
+                                _isShoppingMode = true;
+                              }
+                            });
+                            final total = _cartItems.fold<int>(0, (sum, i) => sum + (i['roundedPrice'] as int));
+                            if (total > _totalWalletBalance) {
+                              final missing = total - _totalWalletBalance;
+                              _speak('Para yetmedi! $finalName eklendi, sepet $total lira oldu ancak cüzdanında $_totalWalletBalance lira var. $missing lira eksik!');
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: const Color(0xFFDC2626),
+                                  content: Text('PARA YETMEDİ! ₺$missing Eksik (Sepet: ₺$total / Cüzdan: ₺$_totalWalletBalance) ❌'),
+                                  duration: const Duration(seconds: 4),
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: const Color(0xFF16A34A),
+                                  content: Text('$finalName sepete eklendi! Toplam Harcama: $total TL 🛒'),
+                                  duration: const Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                          }
+                        : null,
+                  ),
               const SizedBox(height: 4),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -1082,6 +1085,8 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
             ],
           ),
         ],
+      );
+        },
       ),
     );
   }
@@ -1234,19 +1239,18 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
 
       setState(() => _isScanningReceipt = true);
 
-      // Konumsal Bounding-Box hizalamalı fiş tanıma
-      final rawText = await OcrTranslationService().recognizeReceiptText(photo.path);
-      final analysis = OcrTranslationService().analyzeReceipt(rawText);
-      final detectedTotal = analysis.primaryTotal ?? _extractReceiptTotal(rawText) ?? _totalRoundedBill.toDouble();
+      // 2 geçişli (kontrast + kırmızı kanal + punto analizi) fiş & fiyat etiketi tanıma
+      final scanResult = await OcrTranslationService().scanPriceTagOrReceipt(photo.path);
+      final detectedTotal = scanResult.primaryPrice ?? _extractReceiptTotal(scanResult.rawText) ?? _totalRoundedBill.toDouble();
 
       setState(() {
         _isScanningReceipt = false;
         _scannedReceiptImage = photo.path;
         _scannedReceiptTotal = detectedTotal;
-        _receiptCandidates = analysis.candidates;
+        _receiptCandidates = scanResult.candidates;
       });
 
-      _recalculatePaymentPlan(detectedTotal.ceil());
+      _recalculatePaymentPlan(CashLedgerScreen.roundCashPrice(detectedTotal));
 
       if (_isMoneyInsufficient) {
         _speak(
@@ -1539,7 +1543,7 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                   final parsed = double.tryParse(ctrl.text.replaceAll(',', '.').trim());
                   if (parsed != null && parsed > 0) {
                     setState(() => _scannedReceiptTotal = parsed);
-                    _recalculatePaymentPlan(parsed.ceil());
+                    _recalculatePaymentPlan(CashLedgerScreen.roundCashPrice(parsed));
                     Navigator.pop(ctx);
                     if (_isMoneyInsufficient) {
                       _speak(
@@ -1837,6 +1841,29 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
   }
 
   void _finalizePayment({required Map<int, int> receivedNotes}) async {
+    // Tamamlanan alışveriş bilgilerini temizlemeden önce yakala
+    final now = DateTime.now();
+    final dateStr =
+        '${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')}.${now.year}';
+    final timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final purchasedItems = _cartItems
+        .map((e) => {
+              'name': (e['name'] ?? 'Ürün').toString(),
+              'rawPrice': e['rawPrice'] ?? 0,
+              'roundedPrice': e['roundedPrice'] ?? 0,
+            })
+        .toList();
+    final billAmount = _effectiveBillAmount;
+    final paidAmount = _totalGivenMoney;
+
+    int actualReceivedChange = 0;
+    if (receivedNotes.isNotEmpty) {
+      receivedNotes.forEach((val, count) => actualReceivedChange += val * count);
+    } else if (_changeDue > 0) {
+      actualReceivedChange = _changeDue;
+    }
+
     // Verilen paraları cüzdandan düş
     _suggestedPaymentNotes.forEach((val, count) {
       _walletCounts[val] = ((_walletCounts[val] ?? 0) - count).clamp(0, 99);
@@ -1858,7 +1885,25 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
       }
     }
 
+    // Yapılan alışverişi geçmiş listesine kaydet
+    final historyRecord = {
+      'id': 'cash_${now.millisecondsSinceEpoch}',
+      'date': dateStr,
+      'time': timeStr,
+      'totalBill': billAmount,
+      'givenMoney': paidAmount,
+      'changeDue': actualReceivedChange,
+      'remainingBalance': _totalWalletBalance,
+      'items': purchasedItems,
+    };
+
+    _shoppingHistory.insert(0, historyRecord);
+    if (_shoppingHistory.length > 50) {
+      _shoppingHistory.removeRange(50, _shoppingHistory.length);
+    }
+
     await _saveWalletData();
+    await _saveShoppingHistory();
 
     setState(() {
       _isShoppingMode = false;
@@ -1978,6 +2023,9 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
             ),
           ],
         ),
+        actions: const [
+          ModuleGuideInfoButton(moduleKey: 'cash_ledger'),
+        ],
       ),
       body: _isShoppingMode ? _buildShoppingModeView() : _buildWalletCounterView(),
       bottomNavigationBar: _isShoppingMode && !_showPaymentGuidance && _cartItems.isNotEmpty
@@ -2045,37 +2093,19 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                 style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFF16A34A),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      icon: const Icon(Icons.shopping_bag_rounded),
-                      label: const Text('Alışverişi Başlat 🛒', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      onPressed: _startShopping,
-                    ),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF16A34A),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    icon: const Icon(Icons.camera_alt_rounded, size: 20),
-                    label: const Text('Fiyat Tara 📸', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    onPressed: () {
-                      _startShopping();
-                      _showPriceTagScanDialog();
-                    },
-                  ),
-                ],
+                  icon: const Icon(Icons.shopping_bag_rounded),
+                  label: const Text('Alışverişi Başlat 🛒', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  onPressed: _startShopping,
+                ),
               ),
             ],
           ),
@@ -2132,105 +2162,422 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
           ),
         ),
 
-        // Kağıt ve Madeni Para Listesi
+        // Kağıt ve Madeni Para Listesi (2 Eşit Sütun + Büyük Görselli Kartlar)
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-            itemCount: _denominations.length,
-            itemBuilder: (context, index) {
-              final item = _denominations[index];
-              final val = item['val'] as int;
-              final name = item['name'] as String;
-              final isCoin = item['isCoin'] as bool;
-              final imagePath = item['image'] as String;
-              final color = item['color'] as Color;
-              final count = _walletCounts[val] ?? 0;
+          child: Builder(
+            builder: (context) {
+              final banknotes = _denominations.where((d) => !(d['isCoin'] as bool)).toList();
+              final coins = _denominations.where((d) => d['isCoin'] as bool).toList();
+              final half = (banknotes.length + 1) ~/ 2;
+              final leftNotes = banknotes.sublist(0, half);
+              final rightNotes = banknotes.sublist(half);
 
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: count > 0
-                      ? BorderSide(color: color.withValues(alpha: 0.45), width: 1.5)
-                      : BorderSide.none,
-                ),
-                elevation: 1,
-                clipBehavior: Clip.antiAlias,
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    children: [
-                      // Banknot / Para Görseli ve Başlığı (Sadece Görsel, Tıklayınca Artmaz)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                          child: Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(isCoin ? 30 : 10),
-                                child: Container(
-                                  width: isCoin ? 58 : 96,
-                                  height: 58,
-                                  decoration: BoxDecoration(
-                                    border: Border.all(color: color.withValues(alpha: 0.4), width: 1.5),
-                                    borderRadius: BorderRadius.circular(isCoin ? 30 : 10),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: color.withValues(alpha: 0.15),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: _buildDenominationImage(imagePath),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: color)),
-                                    Text(
-                                      (item['sub']?.toString() ?? (isCoin ? 'Madeni Para' : 'Kağıt Banknot')),
-                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+                child: Column(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Sol Sütun: 200 TL, 100 TL, 50 TL
+                        Expanded(
+                          child: Column(
+                            children: leftNotes
+                                .map((item) => _buildDenominationGridCard(item))
+                                .toList(),
                           ),
                         ),
-                      ),
-                      // Artır / Azalt Kontrolleri
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.remove_circle_outline_rounded, color: Color(0xFFEF4444), size: 28),
-                            onPressed: count > 0 ? () => _updateCount(val, -1) : null,
+                        const SizedBox(width: 12),
+                        // Sağ Sütun: 20 TL, 10 TL, 5 TL
+                        Expanded(
+                          child: Column(
+                            children: rightNotes
+                                .map((item) => _buildDenominationGridCard(item))
+                                .toList(),
                           ),
-                          Container(
-                            constraints: const BoxConstraints(minWidth: 32),
-                            alignment: Alignment.center,
-                            child: Text(
-                              '$count',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF1E293B)),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF16A34A), size: 28),
-                            onPressed: () => _updateCount(val, 1),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
+                    ),
+                    // Madeni Para (1 TL) - Altta Ortalı ve Büyük
+                    if (coins.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      ...coins.map((coin) => _buildCoinWideCard(coin)),
                     ],
-                  ),
+
+                    // Yapılan Nakit Alışverişler Geçmişi
+                    const SizedBox(height: 10),
+                    _buildShoppingHistorySection(),
+                  ],
                 ),
               );
             },
           ),
         ),
       ],
+    );
+  }
+
+  /// Nakit Cüzdan Ana Ekranında Yapılan Alışverişler Geçmişi Bölümü
+  Widget _buildShoppingHistorySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            children: [
+              const Icon(Icons.receipt_long_rounded, size: 20, color: Color(0xFF16A34A)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Yapılan Alışverişler',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              if (_shoppingHistory.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${_shoppingHistory.length} Alışveriş',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF166534),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_shoppingHistory.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.shopping_bag_outlined, color: Color(0xFF94A3B8), size: 24),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Henüz tamamlanmış nakit alışveriş yok. Alışveriş yaptığında burada listelenecek.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          ..._shoppingHistory.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final record = entry.value;
+            final date = (record['date'] ?? '').toString();
+            final time = (record['time'] ?? '').toString();
+            final totalBill = (record['totalBill'] as num?)?.toInt() ?? 0;
+            final changeDue = (record['changeDue'] as num?)?.toInt() ?? 0;
+            final items = (record['items'] as List? ?? const [])
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m))
+                .toList();
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              color: Colors.white,
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.shopping_bag_rounded, color: Color(0xFF16A34A), size: 20),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$date  •  $time',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                  color: Color(0xFF1E293B),
+                                ),
+                              ),
+                              Text(
+                                '${items.length} ürün${changeDue > 0 ? ' • Para üstü: ₺$changeDue' : ''}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '-₺$totalBill',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18,
+                            color: Color(0xFFDC2626),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFF94A3B8), size: 20),
+                          tooltip: 'Kaydı Sil',
+                          padding: const EdgeInsets.only(left: 6),
+                          constraints: const BoxConstraints(),
+                          onPressed: () async {
+                            setState(() {
+                              _shoppingHistory.removeAt(idx);
+                            });
+                            await _saveShoppingHistory();
+                          },
+                        ),
+                      ],
+                    ),
+                    if (items.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: items.map((it) {
+                          final itName = (it['name'] ?? 'Ürün').toString();
+                          final itPrice = (it['roundedPrice'] ?? it['rawPrice'] ?? 0);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Text(
+                              '$itName ($itPrice TL)',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF334155),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  /// Büyük görselli banknot kartı (2 sütunlu ızgara için)
+  Widget _buildDenominationGridCard(Map<String, dynamic> item) {
+    final val = item['val'] as int;
+    final name = item['name'] as String;
+    final imagePath = item['image'] as String;
+    final color = item['color'] as Color;
+    final count = _walletCounts[val] ?? 0;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: count > 0 ? color.withValues(alpha: 0.05) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: count > 0
+            ? BorderSide(color: color.withValues(alpha: 0.6), width: 2)
+            : const BorderSide(color: Color(0xFFE2E8F0), width: 1),
+      ),
+      elevation: count > 0 ? 2.5 : 1,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Büyük ve Net Banknot Görseli (Kesilmeden tam görünüm)
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: color.withValues(alpha: 0.35), width: 1.5),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.14),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10.5),
+                child: AspectRatio(
+                  aspectRatio: 1.92,
+                  child: _buildDenominationImage(imagePath, fit: BoxFit.contain),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Banknot Adı ve Alt Etiket
+            Column(
+              children: [
+                Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: color),
+                ),
+                Text(
+                  item['sub']?.toString() ?? 'Banknot',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // Artır / Azalt Kontrolleri
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.remove_circle_outline_rounded, color: Color(0xFFEF4444), size: 30),
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    onPressed: count > 0 ? () => _updateCount(val, -1) : null,
+                  ),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 38),
+                    alignment: Alignment.center,
+                    child: Text(
+                      '$count',
+                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: Color(0xFF1E293B)),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF16A34A), size: 30),
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    onPressed: () => _updateCount(val, 1),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Altta ortalı büyük 1 TL madeni para kartı
+  Widget _buildCoinWideCard(Map<String, dynamic> item) {
+    final val = item['val'] as int;
+    final name = item['name'] as String;
+    final imagePath = item['image'] as String;
+    final color = item['color'] as Color;
+    final count = _walletCounts[val] ?? 0;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: count > 0 ? color.withValues(alpha: 0.06) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: count > 0
+            ? BorderSide(color: color.withValues(alpha: 0.6), width: 2)
+            : const BorderSide(color: Color(0xFFE2E8F0), width: 1),
+      ),
+      elevation: count > 0 ? 2.5 : 1,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 82,
+              height: 82,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                border: Border.all(color: color.withValues(alpha: 0.45), width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.16),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: ClipOval(
+                child: _buildDenominationImage(imagePath, fit: BoxFit.cover),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: color)),
+                  Text(
+                    item['sub']?.toString() ?? 'Madeni Para',
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.remove_circle_outline_rounded, color: Color(0xFFEF4444), size: 32),
+                  onPressed: count > 0 ? () => _updateCount(val, -1) : null,
+                ),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 36),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '$count',
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 21, color: Color(0xFF1E293B)),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF16A34A), size: 32),
+                  onPressed: () => _updateCount(val, 1),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2244,50 +2591,61 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             color: Colors.white,
-            child: Row(
+            child: Column(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.shopping_cart_rounded, color: Color(0xFF2563EB), size: 24),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Aktif Alışveriş Sepeti', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text('${_cartItems.length} Ürün eklendi (+1 TL yuvarlama aktif)', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                    ],
-                  ),
-                ),
                 Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.camera_alt_rounded, size: 16),
-                      label: const Text('Fiyat Tara 📸', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      onPressed: _showPriceTagScanDialog,
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)),
+                      child: const Icon(Icons.shopping_cart_rounded, color: Color(0xFF2563EB), size: 24),
                     ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF2563EB),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Aktif Alışveriş Sepeti', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          Text('${_cartItems.length} Ürün eklendi (Kuruş varsa üst TL\'ye yuvarlanır)', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                        ],
                       ),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Elle', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      onPressed: _showAddProductModal,
                     ),
                   ],
                 ),
+                if (!_showPaymentGuidance) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2563EB),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.camera_alt_rounded, size: 20),
+                          label: const Text('Fotoğrafı Tara 📸', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          onPressed: _showPriceTagScanDialog,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 20),
+                          label: const Text('Elle Ekle', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          onPressed: _showAddProductModal,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -2419,7 +2777,16 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
                       child: Text('${idx + 1}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB))),
                     ),
                     title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('Girilen: ${item['rawPrice']} TL ➔ 1 TL Yuvarlama: ${item['roundedPrice']} TL'),
+                    subtitle: Builder(
+                      builder: (_) {
+                        final rawNum = (item['rawPrice'] as num?)?.toDouble() ?? 0.0;
+                        final roundedInt = (item['roundedPrice'] as int?) ?? 0;
+                        if ((rawNum - roundedInt).abs() < 0.005) {
+                          return Text('Tutar: $roundedInt TL');
+                        }
+                        return Text('Etiket: ${CashLedgerScreen.formatPriceTr(rawNum)} TL ➔ Yuvarlanan: $roundedInt TL');
+                      },
+                    ),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444)),
                       onPressed: () {
@@ -2431,98 +2798,14 @@ class _CashLedgerScreenState extends State<CashLedgerScreen> {
               },
             ),
           ] else if (_cartItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF2563EB),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          icon: const Icon(Icons.camera_alt_rounded, size: 20),
-                          label: const Text('Fiyat Tara 📸', style: TextStyle(fontWeight: FontWeight.bold)),
-                          onPressed: _showPriceTagScanDialog,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF16A34A),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          icon: const Icon(Icons.add_rounded, size: 20),
-                          label: const Text('İlk Ürünü Ekle', style: TextStyle(fontWeight: FontWeight.bold)),
-                          onPressed: _showAddProductModal,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF1E40AF), Color(0xFF3B82F6)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF2563EB).withValues(alpha: 0.3),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.camera_alt_rounded, color: Colors.white, size: 28),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Görüntü İşleme ile Fiyat Oku 📸',
-                                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Market rafındaki fiyat etiketini kameraya göster. Sistem virgülün solunu okur, +1 TL yuvarlar ve sepete otomatik ekler!',
-                          style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.35),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: const Color(0xFF1E40AF),
-                              padding: const EdgeInsets.symmetric(vertical: 11),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            icon: const Icon(Icons.document_scanner_rounded, size: 18),
-                            label: const Text('Kamerayı Aç ve Etiketi Tara 📷', style: TextStyle(fontWeight: FontWeight.bold)),
-                            onPressed: _showPriceTagScanDialog,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+              child: Center(
+                child: Text(
+                  'Sepetin henüz boş. Yukarıdan fotoğraf tarayarak veya elle ürün ekleyebilirsin.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 13.5, fontWeight: FontWeight.w500),
+                ),
               ),
             )
 

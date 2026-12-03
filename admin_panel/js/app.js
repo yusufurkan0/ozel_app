@@ -281,9 +281,6 @@ function renderCurrentView() {
     case 'disaster':
       renderDisasterView();
       break;
-    case 'tasks':
-      renderTasksView();
-      break;
     case 'calendar':
       renderCalendarView();
       break;
@@ -298,6 +295,9 @@ function renderCurrentView() {
       break;
     case 'survey-questions':
       renderSurveyQuestionsView();
+      break;
+    case 'page-voices':
+      renderPageVoicesView();
       break;
     case 'students':
       renderStudentsView();
@@ -373,7 +373,6 @@ function renderAvatarText(av, fallback = '🧒') {
 // ------------------------------------------------------------
 function renderOverviewView() {
   const recipes = dataService.getRecipes();
-  const tasks = dataService.getTasks();
   const mods = dataService.getAppModules();
   const surveyCount =
     ((mods.surveyQuestions && mods.surveyQuestions.isyeri && mods.surveyQuestions.isyeri.length) || 0) +
@@ -405,13 +404,6 @@ function renderOverviewView() {
       <div class="stat-info">
         <p>Öz Değerlendirme Soru Havuzu</p>
         <h3>${surveyCount} Soru</h3>
-      </div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon-box" style="background: rgba(5, 150, 105, 0.1); color: #059669;">🎯</div>
-      <div class="stat-info">
-        <p>Haftalık Görevler</p>
-        <h3>${tasks.length} Görev</h3>
       </div>
     </div>
   `;
@@ -1134,104 +1126,6 @@ window.saveRecipeForm = function() {
   dataService.saveRecipe(recipe);
   showToast('🎉 Tarif Kaydedildi!', `"${recipe.title}" (${cleanedSteps.length} aşamalı) mutfak kütüphanesine eklendi ve çocuk ekranına gönderildi.`);
   navigateTo('recipes');
-};
-
-// ------------------------------------------------------------
-// 4. GÖREVLER & ÖDEVLER (TASKS) (KVKK UYUMLU)
-// ------------------------------------------------------------
-function renderTasksView() {
-  const tasks = dataService.getTasks();
-
-  const grid = document.getElementById('tasksGrid');
-  if (!grid) return;
-  if (tasks.length === 0) {
-    grid.innerHTML = `
-      <div style="grid-column: 1/-1; text-align:center; padding:60px 20px; color:#64748b;">
-        <div style="font-size:40px; margin-bottom:12px;">🎯</div>
-        <strong style="font-size:16px; display:block; color:#334155;">Henüz Tanımlı Görev Yok</strong>
-        <span style="font-size:13px; max-width:480px; display:inline-block; margin-top:4px;">
-          'Yeni Görev Oluştur' butonunu kullanarak günlük veya haftalık sorumluluk görevleri tanımlayabilirsiniz.
-        </span>
-      </div>
-    `;
-    return;
-  }
-
-  grid.innerHTML = tasks.map((t) => `
-    <div class="card-panel" style="padding:18px; margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between; border-left: 4px solid ${t.isCompleted ? '#10b981' : '#3b82f6'};">
-      <div>
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-          <span style="font-size:28px;">${t.icon || '🎯'}</span>
-          <span class="status-badge ${t.isCompleted ? 'reviewed' : 'pending'}">
-            ${t.isCompleted ? '✅ Tamamlandı' : '⏳ Devam Ediyor'}
-          </span>
-        </div>
-        <h4 style="font-family:var(--font-heading); font-size:16px; font-weight:700; margin-bottom:6px;">${t.title}</h4>
-        <div style="font-size:12px; color:#64748b; margin-bottom:12px;">🏷️ Kategori: <strong>${t.category || 'Günlük Görev'}</strong></div>
-        <div style="font-size:12px; color:#475569; display:flex; gap:12px; margin-bottom:16px;">
-          <span>📅 ${t.dueDate || 'Bugün'}</span>
-          <span>⭐️ +${t.points || 15} Puan</span>
-        </div>
-      </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #f1f5f9; padding-top:12px;">
-        <button class="btn btn-outline" style="font-size:12px;" onclick="toggleTaskStatus('${t.id}')">
-          ${t.isCompleted ? '↩️ Geri Al' : '✅ Tamamlandı Yap'}
-        </button>
-        <button class="btn btn-danger-outline" style="font-size:12px;" onclick="deleteTask('${t.id}')">🗑️ Sil</button>
-      </div>
-    </div>
-  `).join('');
-}
-
-window.toggleTaskStatus = function(id) {
-  const t = dataService.toggleTaskComplete(id);
-  if (t) {
-    showToast(t.isCompleted ? '🎉 Görev Tamamlandı!' : 'Görev Aktif Duruma Alındı', `"${t.title}" güncellendi.`);
-    renderTasksView();
-  }
-};
-
-window.deleteTask = function(id) {
-  dataService.deleteTask(id);
-  showToast('Görev Silindi', 'Listeden kaldırıldı.');
-  renderTasksView();
-};
-
-window.openNewTaskModal = function() {
-  document.getElementById('taskTitle').value = '';
-  document.getElementById('taskDueDate').value = 'Bugün, 20:00';
-  document.getElementById('taskPoints').value = '15';
-  document.getElementById('taskModal').classList.add('active');
-};
-
-window.closeTaskModal = function() {
-  document.getElementById('taskModal').classList.remove('active');
-};
-
-window.saveTaskForm = function() {
-  const title = document.getElementById('taskTitle').value.trim();
-
-  if (!title) {
-    alert('Lütfen görev başlığı girin.');
-    return;
-  }
-
-  const task = {
-    studentId: 'genel',
-    studentName: 'Uygulama Kullanıcısı',
-    title: title,
-    category: document.getElementById('taskCategory').value,
-    icon: document.getElementById('taskIcon').value,
-    dueDate: document.getElementById('taskDueDate').value,
-    priority: document.getElementById('taskPriority').value,
-    points: parseInt(document.getElementById('taskPoints').value || '15', 10),
-    assignedBy: 'Yönetici (Admin)',
-  };
-
-  dataService.addTask(task);
-  showToast('🚀 Görev Uygulamaya Gönderildi!', `"${task.title}" görevi hazır.`);
-  closeTaskModal();
-  renderTasksView();
 };
 
 // ------------------------------------------------------------
@@ -3503,4 +3397,286 @@ window.clearResearchAnalyticsData = async function() {
   renderResearchAnalyticsView();
   showToast('🧹 Veriler Sıfırlandı', 'Anonim kullanım istatistikleri temizlendi.');
 };
+
+// ============================================================
+// 15. SAYFA SESLERİ YÖNETİMİ (İSTEĞE BAĞLI SESLİ ANLATIM)
+// ============================================================
+const PAGE_VOICES_META = [
+  { key: 'home', title: 'Ana Ekran (+1 Yaşam Planım)', emoji: '🌟', color: '#2563eb' },
+  { key: 'calendar', title: 'Takvim', emoji: '📅', color: '#4f46e5' },
+  { key: 'timer', title: 'Kronometre', emoji: '⏱️', color: '#16a34a' },
+  { key: 'tasks', title: 'Görev Listesi', emoji: '✅', color: '#d97706' },
+  { key: 'self_eval', title: 'Kendini Değerlendirme', emoji: '😊', color: '#0d9488' },
+  { key: 'cash_ledger', title: 'Nakit Para Defteri', emoji: '💵', color: '#16a34a' },
+  { key: 'card_budget', title: 'Kredi Kartı Defteri', emoji: '💳', color: '#2563eb' },
+  { key: 'lost_sos', title: 'Kaybolma (SOS)', emoji: '🆘', color: '#dc2626' },
+  { key: 'disaster', title: 'Afet ve Acil Durum', emoji: '🚨', color: '#e11d48' },
+  { key: 'free_time', title: 'Serbest Zaman Planı', emoji: '🎨', color: '#ea580c' },
+  { key: 'kitchen', title: 'Mutfak & Tarifler', emoji: '🍳', color: '#d97706' },
+  { key: 'games_stories', title: 'Oyun ve Sosyal Öyküler', emoji: '🎮', color: '#7c3aed' },
+  { key: 'support_contacts', title: 'Destek Kişilerim', emoji: '👥', color: '#db2777' },
+];
+
+let _previewVoiceAudio = null;
+let _previewVoiceKey = null;
+let _voiceMediaRecorder = null;
+let _voiceRecordChunks = [];
+let _voiceRecordingKey = null;
+
+function getPageVoicesMap() {
+  const mods = dataService.getAppModules();
+  return (mods && mods.pageVoices && typeof mods.pageVoices === 'object') ? { ...mods.pageVoices } : {};
+}
+
+function renderPageVoicesView() {
+  const container = document.getElementById('adminPageVoicesContent');
+  if (!container) return;
+
+  const voicesMap = getPageVoicesMap();
+  const customCount = PAGE_VOICES_META.filter((m) => {
+    const c = voicesMap[m.key];
+    return c && (c.audioDataUrl || c.audioUrl);
+  }).length;
+
+  const cardsHtml = PAGE_VOICES_META.map((m) => {
+    const cfg = voicesMap[m.key] || { enabled: true };
+    const isEnabled = cfg.enabled !== false;
+    const hasAudio = Boolean(cfg.audioDataUrl || cfg.audioUrl);
+    const isPlaying = _previewVoiceKey === m.key;
+    const isRecording = _voiceRecordingKey === m.key;
+    const fileName = cfg.fileName || (hasAudio ? 'Özel Ses Kaydı' : 'Ses eklenmedi (isteğe bağlı)');
+    const customText = cfg.customText || '';
+
+    return `
+      <div class="card-panel" style="padding:18px; border:1px solid ${hasAudio ? '#86efac' : '#e2e8f0'}; background:${hasAudio ? '#f0fdf4' : '#ffffff'}; display:flex; flex-direction:column; gap:12px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div style="width:42px; height:42px; border-radius:12px; background:${m.color}18; display:flex; align-items:center; justify-content:center; font-size:22px;">
+              ${m.emoji}
+            </div>
+            <div>
+              <strong style="font-size:15px; color:#0f172a; display:block;">${m.title}</strong>
+              <span style="font-size:12px; color:${hasAudio ? '#15803d' : '#64748b'}; font-weight:600;">
+                ${hasAudio ? '✅ ' + fileName : '⚪ ' + fileName}
+              </span>
+            </div>
+          </div>
+
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:#334155; cursor:pointer;">
+            <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="togglePageVoiceEnabled('${m.key}', this.checked)">
+            İkon Aktif
+          </label>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <label class="btn btn-primary" style="font-size:12.5px; padding:8px 12px; cursor:pointer; margin:0;">
+            📂 Ses Yükle (MP3/WAV)
+            <input type="file" accept="audio/*" style="display:none;" onchange="uploadPageVoiceFile('${m.key}', this)">
+          </label>
+
+          <button class="btn ${isRecording ? 'btn-danger-outline' : 'btn-outline'}" style="font-size:12.5px; padding:8px 12px;" onclick="toggleRecordPageVoice('${m.key}')">
+            ${isRecording ? '⏹️ Kaydı Bitir & Kaydet' : '🎙️ Mikrofonla Kaydet'}
+          </button>
+
+          ${hasAudio ? `
+            <button class="btn btn-outline" style="font-size:12.5px; padding:8px 12px;" onclick="previewPageVoice('${m.key}')">
+              ${isPlaying ? '⏹️ Durdur' : '▶️ Dinle'}
+            </button>
+            <button class="btn btn-danger-outline" style="font-size:12.5px; padding:8px 12px;" onclick="removePageVoiceAudio('${m.key}')">
+              🗑️ Sesi Kaldır
+            </button>
+          ` : ''}
+        </div>
+
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input
+            type="text"
+            id="pvText_${m.key}"
+            class="search-input"
+            style="flex:1; font-size:12.5px; padding:8px 10px; background:#fff;"
+            placeholder="İsteğe bağlı özel metin (ses dosyası yoksa okunur)..."
+            value="${customText.replace(/"/g, '&quot;')}"
+          >
+          <button class="btn btn-outline" style="font-size:12px; padding:8px 10px; white-space:nowrap;" onclick="savePageVoiceCustomText('${m.key}')">
+            💾 Metni Kaydet
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; padding:14px 18px; border-radius:14px; margin-bottom:18px; font-size:13px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <div>
+        <strong>ℹ️ Nasıl Çalışır?</strong> Sayfalar açıldığında artık otomatik bot konuşmaz. Her sayfanın üstündeki <strong>🔊</strong> ikonuna kullanıcı isterse dokunur; o sayfa için buradan ses eklediyseniz <strong>doğrudan sizin sesiniz</strong> çalar.
+      </div>
+      <span style="background:#2563eb; color:#fff; padding:4px 12px; border-radius:999px; font-weight:700; font-size:12px;">
+        ${customCount} / ${PAGE_VOICES_META.length} Sayfada Özel Ses
+      </span>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:16px;">
+      ${cardsHtml}
+    </div>
+  `;
+}
+
+async function persistPageVoiceEntry(moduleKey, patch) {
+  const voicesMap = getPageVoicesMap();
+  const prev = voicesMap[moduleKey] || { enabled: true };
+  voicesMap[moduleKey] = { ...prev, ...patch, updatedAt: new Date().toISOString() };
+  await dataService.saveAppModuleSection('pageVoices', voicesMap);
+  renderPageVoicesView();
+}
+
+window.togglePageVoiceEnabled = async function(moduleKey, enabled) {
+  await persistPageVoiceEntry(moduleKey, { enabled: Boolean(enabled) });
+  showToast(enabled ? '🔊 Ses İkonu Aktif' : '🔇 Ses İkonu Gizlendi', `${moduleKey} sayfası güncellendi.`);
+};
+
+window.savePageVoiceCustomText = async function(moduleKey) {
+  const inp = document.getElementById(`pvText_${moduleKey}`);
+  const txt = inp ? inp.value.trim() : '';
+  await persistPageVoiceEntry(moduleKey, { customText: txt });
+  showToast('💾 Metin Kaydedildi', 'Sayfanın isteğe bağlı anlatım metni güncellendi.');
+};
+
+window.uploadPageVoiceFile = async function(moduleKey, inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const dataUrl = String(reader.result || '');
+    const ext = (file.name.includes('.') ? '.' + file.name.split('.').pop() : '.mp3').toLowerCase();
+    let audioUrl = '';
+
+    // Yerel sunucuya da dosya olarak yükle (büyük sesler için)
+    try {
+      const resp = await fetch('/api/upload-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moduleKey, ext, base64: dataUrl }),
+      });
+      const resJson = await resp.json();
+      if (resJson && resJson.success && resJson.audioUrl) {
+        audioUrl = resJson.audioUrl;
+      }
+    } catch (_) {}
+
+    // 700 KB altındaysa Firestore & offline uyumu için dataUrl'yi de sakla
+    const saveDataUrl = dataUrl.length <= 950000 ? dataUrl : '';
+    await persistPageVoiceEntry(moduleKey, {
+      audioDataUrl: saveDataUrl,
+      audioUrl: audioUrl,
+      fileName: file.name,
+      enabled: true,
+    });
+    showToast('🔊 Sayfa Sesi Yüklendi', `"${file.name}" uygulamayla senkronize edildi.`);
+  };
+  reader.readAsDataURL(file);
+};
+
+window.toggleRecordPageVoice = async function(moduleKey) {
+  if (_voiceRecordingKey === moduleKey && _voiceMediaRecorder) {
+    _voiceMediaRecorder.stop();
+    return;
+  }
+  if (_voiceMediaRecorder) {
+    try { _voiceMediaRecorder.stop(); } catch (_) {}
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    _voiceRecordChunks = [];
+    _voiceRecordingKey = moduleKey;
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+    _voiceMediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+    _voiceMediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) _voiceRecordChunks.push(ev.data);
+    };
+
+    _voiceMediaRecorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(_voiceRecordChunks, { type: _voiceMediaRecorder.mimeType || 'audio/webm' });
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const dataUrl = String(reader.result || '');
+        let audioUrl = '';
+        try {
+          const resp = await fetch('/api/upload-voice', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ moduleKey, ext: '.webm', base64: dataUrl }),
+          });
+          const resJson = await resp.json();
+          if (resJson && resJson.success && resJson.audioUrl) {
+            audioUrl = resJson.audioUrl;
+          }
+        } catch (_) {}
+
+        _voiceRecordingKey = null;
+        _voiceMediaRecorder = null;
+        await persistPageVoiceEntry(moduleKey, {
+          audioDataUrl: dataUrl.length <= 950000 ? dataUrl : '',
+          audioUrl: audioUrl,
+          fileName: `Mikrofon Kaydı (${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })})`,
+          enabled: true,
+        });
+        showToast('🎙️ Ses Kaydı Eklendi', 'Kaydedilen ses uygulamayla senkronize edildi.');
+      };
+      reader.readAsDataURL(blob);
+    };
+
+    _voiceMediaRecorder.start();
+    renderPageVoicesView();
+    showToast('🎙️ Kayıt Başladı', 'Konuşun, bitince "Kaydı Bitir & Kaydet" butonuna basın.');
+  } catch (e) {
+    _voiceRecordingKey = null;
+    _voiceMediaRecorder = null;
+    showToast('⚠️ Mikrofon Hatası', 'Tarayıcı mikrofon izni verilmedi veya mikrofon bulunamadı.');
+  }
+};
+
+window.previewPageVoice = function(moduleKey) {
+  if (_previewVoiceAudio) {
+    _previewVoiceAudio.pause();
+    _previewVoiceAudio = null;
+    if (_previewVoiceKey === moduleKey) {
+      _previewVoiceKey = null;
+      renderPageVoicesView();
+      return;
+    }
+  }
+  const cfg = getPageVoicesMap()[moduleKey];
+  const src = (cfg && (cfg.audioDataUrl || cfg.audioUrl)) || '';
+  if (!src) return;
+  _previewVoiceKey = moduleKey;
+  _previewVoiceAudio = new Audio(src);
+  _previewVoiceAudio.onended = () => {
+    _previewVoiceKey = null;
+    _previewVoiceAudio = null;
+    renderPageVoicesView();
+  };
+  _previewVoiceAudio.play().catch(() => {
+    _previewVoiceKey = null;
+    renderPageVoicesView();
+  });
+  renderPageVoicesView();
+};
+
+window.removePageVoiceAudio = async function(moduleKey) {
+  if (_previewVoiceKey === moduleKey && _previewVoiceAudio) {
+    _previewVoiceAudio.pause();
+    _previewVoiceAudio = null;
+    _previewVoiceKey = null;
+  }
+  await persistPageVoiceEntry(moduleKey, {
+    audioDataUrl: '',
+    audioUrl: '',
+    fileName: '',
+  });
+  showToast('🗑️ Ses Kaldırıldı', 'Sayfanın özel ses kaydı kaldırıldı.');
+};
+
 

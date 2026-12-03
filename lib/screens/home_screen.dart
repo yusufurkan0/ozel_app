@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/anonymous_usage_analytics_service.dart';
 import '../services/game_progress_service.dart';
+import '../services/page_voice_service.dart';
 import '../services/teacher_sync_service.dart';
 import '../services/timer_service.dart';
 import '../widgets/launcher_screen_icons.dart';
+import '../widgets/module_guide_dialog.dart';
 
 // 12 Temel Yaşam ve Destek Modülleri
 import 'launcher/calendar_screen.dart';
@@ -23,8 +25,19 @@ import 'launcher/support_contacts_screen.dart';
 import 'register_screen.dart';
 
 /// Ekran görüntüsündeki pastel ve sevimli 12 modüllü ana ekran.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    ModuleGuideHelper.showOnScreenOpen(context, 'home');
+  }
 
   void _showStudentProfileDialog(BuildContext context, GameProgressService game) async {
     const avatars = [
@@ -345,7 +358,7 @@ class HomeScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(22),
@@ -363,6 +376,7 @@ class HomeScreen extends StatelessWidget {
                       children: [
                         // Sol Taraf: Ayıcık Avatarı, Başlık ve Alt Başlık
                         Expanded(
+                          flex: 5,
                           child: Consumer<GameProgressService>(
                             builder: (ctx, game, _) => GestureDetector(
                               onTap: () => _showStudentProfileDialog(context, game),
@@ -370,8 +384,8 @@ class HomeScreen extends StatelessWidget {
                               child: Row(
                                 children: [
                                   Container(
-                                    width: 40,
-                                    height: 40,
+                                    width: 38,
+                                    height: 38,
                                     decoration: BoxDecoration(
                                       color: const Color(0xFFF1F5F9),
                                       shape: BoxShape.circle,
@@ -389,7 +403,7 @@ class HomeScreen extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Flexible(
+                                  const Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
@@ -400,7 +414,7 @@ class HomeScreen extends StatelessWidget {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontWeight: FontWeight.w800,
-                                            fontSize: 19,
+                                            fontSize: 18,
                                             color: Color(0xFF0F172A),
                                             letterSpacing: -0.3,
                                           ),
@@ -411,7 +425,7 @@ class HomeScreen extends StatelessWidget {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 14,
+                                            fontSize: 13.5,
                                             fontWeight: FontWeight.w600,
                                             color: Color(0xFF64748B),
                                           ),
@@ -424,39 +438,116 @@ class HomeScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 4),
 
-                        // Sağ Taraf: "ℹ Genel Bilgiler" Hap Butonu
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const RegisterScreen(isEditing: true),
+                        // İsteğe Bağlı Sesli Dinle (🔊) İkonu
+                        AnimatedBuilder(
+                          animation: PageVoiceService.instance,
+                          builder: (context, _) {
+                            final svc = PageVoiceService.instance;
+                            final cfg = svc.getConfig('home');
+                            if (cfg != null && !cfg.enabled) {
+                              return const SizedBox.shrink();
+                            }
+                            final isPlaying = svc.isPlaying('home');
+                            return Tooltip(
+                              message: isPlaying ? 'Sesi Durdur' : 'Sesli Dinle',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: () => svc.playOrToggle(
+                                  'home',
+                                  fallbackText: ModuleGuideHelper.getDefaultSpeechText('home'),
+                                ),
+                                child: Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: isPlaying
+                                        ? const Color(0xFF2563EB)
+                                        : const Color(0xFF2563EB).withValues(alpha: 0.12),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: const Color(0xFF2563EB).withValues(alpha: 0.35),
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    isPlaying ? Icons.stop_rounded : Icons.volume_up_rounded,
+                                    size: 16,
+                                    color: isPlaying ? Colors.white : const Color(0xFF2563EB),
+                                  ),
+                                ),
                               ),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: const Color(0xFF93C5FD), width: 1.3),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.info_rounded, size: 19, color: Color(0xFF1D4ED8)),
-                                SizedBox(width: 5),
-                                Text(
-                                  'Genel Bilgiler',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14.5,
-                                    color: Color(0xFF1D4ED8),
-                                  ),
+                        ),
+                        const SizedBox(width: 4),
+
+                        // Nasıl Kullanılır (i) Bilgi Butonu
+                        Tooltip(
+                          message: 'Nasıl Kullanılır?',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => ModuleGuideHelper.show(context, 'home'),
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: const Color(0xFF2563EB).withValues(alpha: 0.35),
+                                  width: 1.2,
                                 ),
-                              ],
+                              ),
+                              child: const Icon(
+                                Icons.info_outline_rounded,
+                                size: 17,
+                                color: Color(0xFF2563EB),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+
+                        // Sağ Taraf: "Genel Bilgiler" Hap Butonu
+                        Flexible(
+                          flex: 4,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: GestureDetector(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const RegisterScreen(isEditing: true),
+                                  ),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: const Color(0xFF93C5FD), width: 1.2),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.person_rounded, size: 17, color: Color(0xFF1D4ED8)),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Genel Bilgiler',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                        color: Color(0xFF1D4ED8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),

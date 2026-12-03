@@ -10,6 +10,7 @@ import '../../services/inactivity_help_service.dart';
 import '../../services/ocr_translation_service.dart';
 import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 /// 💳 Kredi Kartı Harcaması Takip Ekranı
 /// - Aylık Limit & Ekstre Kesim ve Son Ödeme Tarihi Seçimi
@@ -88,6 +89,7 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
     _initTts();
     _inactivityHelp = InactivityHelpService();
     _loadCardData();
+    ModuleGuideHelper.showOnScreenOpen(context, 'card_budget');
   }
 
   void _initTts() async {
@@ -98,9 +100,7 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
   }
 
   void _speak(String text) async {
-    try {
-      await _tts.speak(text);
-    } catch (_) {}
+    // Otomatik konuşan bot sesi kaldırıldı; kullanıcı üstteki ses (🔊) ikonundan isteğe bağlı dinleyebilir.
   }
 
   String _formatDate(DateTime dt) {
@@ -519,18 +519,54 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
       );
       if (photo == null) return;
 
-      // Konumsal Bounding-Box hizalamalı fiş tanıma
-      final rawText = await OcrTranslationService().recognizeReceiptText(photo.path);
-      final analysis = OcrTranslationService().analyzeReceipt(rawText);
-      final detectedTotal = analysis.primaryTotal ?? _extractReceiptTotal(rawText) ?? 150.0;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                ),
+                SizedBox(width: 12),
+                Text('🔍 Fiyat etiketi / fiş taranıyor...', style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            duration: Duration(seconds: 6),
+            backgroundColor: Color(0xFF2563EB),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+
+      // 2 geçişli (kontrast + kırmızı kanal + punto analizi) ortak fiyat etiketi & fiş okuma
+      final scanResult = await OcrTranslationService().scanPriceTagOrReceipt(photo.path);
+      if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      final detectedTotal = scanResult.primaryPrice ?? _extractReceiptTotal(scanResult.rawText) ?? 0.0;
 
       setState(() {
-        _receiptCandidates = analysis.candidates;
+        _receiptCandidates = scanResult.candidates;
       });
 
-      _handleDetectedReceipt(photo.path, detectedTotal);
-    } catch (_) {
-      _simulateReceiptScan();
+      if (!mounted) return;
+      _handleDetectedReceipt(
+        photo.path,
+        detectedTotal,
+        detectedTitle: scanResult.isReceipt ? 'Market / Kart Fişi 🧾' : scanResult.detectedName,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Görsel taranırken hata oluştu. Lütfen tekrar deneyin veya tutarı elle girin. ($e)'),
+            backgroundColor: const Color(0xFFDC2626),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 
@@ -542,24 +578,41 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
     _handleDetectedReceipt(null, mockTotal);
   }
 
-  void _handleDetectedReceipt(String? photoPath, double detectedTotal) {
-    if (detectedTotal > _remainingLimit) {
+  void _handleDetectedReceipt(
+    String? photoPath,
+    double detectedTotal, {
+    String? detectedTitle,
+  }) {
+    if (detectedTotal <= 0) {
+      _speak('Tutar net okunamadı. Lütfen etiketi yakından tekrar çekin veya tutarı elle girin.');
+    } else if (detectedTotal > _remainingLimit) {
       final deficit = detectedTotal - _remainingLimit;
-      _speak('Limit yetmiyor! Fiş tutarı ${detectedTotal.toInt()} Lira, ancak kullanılabilir kart limitiniz ${_remainingLimit.toInt()} Lira. ${deficit.toInt()} Lira limit yetersiz!');
+      _speak('Limit yetmiyor! Tutar ${detectedTotal.toInt()} Lira, ancak kullanılabilir kart limitiniz ${_remainingLimit.toInt()} Lira. ${deficit.toInt()} Lira limit yetersiz!');
     } else {
-      _speak('Fiş başarıyla okundu. Fiş tutarı: ${detectedTotal.toStringAsFixed(2)} lira. Onaylayarak kart limitinden düşebilirsiniz.');
+      _speak('Başarıyla okundu. Tutar: ${detectedTotal.toStringAsFixed(2)} lira. Onaylayarak kart limitinden düşebilirsiniz.');
     }
 
-    _showConfirmReceiptExpenseDialog(photoPath: photoPath, detectedTotal: detectedTotal);
+    _showConfirmReceiptExpenseDialog(
+      photoPath: photoPath,
+      detectedTotal: detectedTotal,
+      initialTitle: detectedTitle,
+    );
   }
 
-  /// Fiş Tutarı Onay ve Limitten Düşme Penceresi
+  /// Fiş / Fiyat Etiketi Tutarı Onay ve Limitten Düşme Penceresi
   void _showConfirmReceiptExpenseDialog({
     required String? photoPath,
     required double detectedTotal,
+    String? initialTitle,
   }) {
-    final titleCtrl = TextEditingController(text: 'Market / Kart Fişi 🧾');
-    final amountCtrl = TextEditingController(text: detectedTotal.toStringAsFixed(2));
+    final titleCtrl = TextEditingController(
+      text: (initialTitle != null && initialTitle.trim().isNotEmpty)
+          ? initialTitle.trim()
+          : 'Market / Kart Fişi 🧾',
+    );
+    final amountCtrl = TextEditingController(
+      text: detectedTotal > 0 ? detectedTotal.toStringAsFixed(2) : '',
+    );
     DateTime selectedDate = DateTime.now();
 
     showDialog(
@@ -1454,6 +1507,7 @@ class _CardBudgetScreenState extends State<CardBudgetScreen> {
           ],
         ),
         actions: [
+          const ModuleGuideInfoButton(moduleKey: 'card_budget'),
           IconButton(
             icon: const Icon(Icons.calendar_month_rounded, color: Color(0xFF2563EB)),
             tooltip: 'Aylık Giriş & Tarihler',

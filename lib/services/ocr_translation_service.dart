@@ -1,11 +1,55 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import '../models/makaton_item.dart';
 import 'web_ocr_stub.dart'
     if (dart.library.js_interop) 'web_ocr_impl.dart';
+
+/// Görseldeki tek bir OCR satırının metni ve normalize edilmiş (0..1) konum/punto bilgisi.
+class OcrLineObservation {
+  final String text;
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+  final double confidence;
+  final String pass;
+
+  const OcrLineObservation({
+    required this.text,
+    this.left = 0.0,
+    this.top = 0.0,
+    this.width = 0.0,
+    this.height = 0.0,
+    this.confidence = 0.0,
+    this.pass = 'default',
+  });
+}
+
+/// Raf Fiyat Etiketi ve Market Fişi Ortak Analiz Sonucu.
+class PriceScanResult {
+  final double? primaryPrice;
+  final List<double> candidates;
+  final String detectedName;
+  final bool isReceipt;
+  final String rawText;
+
+  const PriceScanResult({
+    required this.primaryPrice,
+    required this.candidates,
+    required this.detectedName,
+    required this.isReceipt,
+    required this.rawText,
+  });
+
+  int get primaryIntPrice => primaryPrice != null ? primaryPrice!.floor() : 0;
+}
 
 /// Görsel Tanıma ve Makaton Çeviri Sonucu Modeli.
 class OcrTranslationResult {
@@ -171,6 +215,647 @@ class OcrTranslationService {
     }
   }
 
+  /// Hem Raf Fiyat Etiketi hem Market Fişi için yüksek doğruluklu 2 geçişli OCR taraması.
+  /// - Web'de: Canvas kontrast + kırmızı kanal ön-işleme + Tesseract.js bbox çıktısı
+  /// - Mobilde: Google ML Kit + satır punto/konum analizi + kırmızı etiketler için 2. geçiş kırmızı kanal taraması
+  Future<PriceScanResult> scanPriceTagOrReceipt(String imagePath) async {
+    if (imagePath.isEmpty) {
+      return const PriceScanResult(
+        primaryPrice: null,
+        candidates: [],
+        detectedName: 'Market Ürünü',
+        isReceipt: false,
+        rawText: '',
+      );
+    }
+
+    if (kIsWeb) {
+      final jsonStr = await recognizeWebStructuredJson(imagePath);
+      if (jsonStr.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(jsonStr);
+          if (decoded is Map<String, dynamic>) {
+            final rawText = (decoded['rawText'] ?? '').toString().trim();
+            final rawLines = decoded['lines'] as List? ?? const [];
+            if (rawText.isNotEmpty || rawLines.isNotEmpty) {
+              final observations = <OcrLineObservation>[];
+              for (final item in rawLines) {
+                if (item is Map) {
+                  final t = (item['text'] ?? '').toString().trim();
+                  if (t.isEmpty) continue;
+                  observations.add(
+                    OcrLineObservation(
+                      text: t,
+                      left: (item['left'] as num?)?.toDouble() ?? 0.0,
+                      top: (item['top'] as num?)?.toDouble() ?? 0.0,
+                      width: (item['width'] as num?)?.toDouble() ?? 0.0,
+                      height: (item['height'] as num?)?.toDouble() ?? 0.0,
+                      confidence: (item['confidence'] as num?)?.toDouble() ?? 0.0,
+                      pass: (item['pass'] ?? 'web').toString(),
+                    ),
+                  );
+                }
+              }
+              return analyzePriceTagOrReceipt(rawText: rawText, lines: observations);
+            }
+          }
+        } catch (e) {
+          debugPrint('Web Structured OCR parse hatası: $e');
+        }
+      }
+      final fallbackText = await recognizeWebText(imagePath);
+      return analyzePriceTagOrReceipt(rawText: fallbackText);
+    }
+
+    // Mobil (Android / iOS): Google ML Kit + BoundingBox + Kırmızı Etiket 2. Geçişi
+    try {
+      final file = File(imagePath);
+      if (!await file.exists()) {
+        return const PriceScanResult(
+          primaryPrice: null,
+          candidates: [],
+          detectedName: 'Market Ürünü',
+          isReceipt: false,
+          rawText: '',
+        );
+      }
+
+      final pass1 = await _runMlKitStructuredPass(imagePath, passName: 'original');
+      final allObservations = <OcrLineObservation>[...pass1.lines];
+      var combinedRawText = pass1.structuredText;
+
+      final preliminary = analyzePriceTagOrReceipt(
+        rawText: combinedRawText,
+        lines: allObservations,
+      );
+
+      // Eğer kırmızı etiket yoğunluğu yüksekse VEYA ilk geçişte net fiyat bulunamadıysa 2. geçiş (kırmızı kanal) yap
+      final redPrep = await _prepareRedChannelImage(imagePath);
+      final shouldRunPass2 = redPrep != null &&
+          (redPrep.redRatio > 0.04 || preliminary.primaryPrice == null);
+
+      if (shouldRunPass2) {
+        try {
+          final pass2 = await _runMlKitStructuredPass(
+            redPrep.file.path,
+            passName: 'redChannel',
+          );
+          allObservations.addAll(pass2.lines);
+          if (pass2.structuredText.isNotEmpty) {
+            combinedRawText = combinedRawText.isEmpty
+                ? pass2.structuredText
+                : '$combinedRawText\n---\n${pass2.structuredText}';
+          }
+        } finally {
+          try {
+            if (await redPrep.file.exists()) await redPrep.file.delete();
+          } catch (_) {}
+        }
+      } else if (redPrep != null) {
+        try {
+          if (await redPrep.file.exists()) await redPrep.file.delete();
+        } catch (_) {}
+      }
+
+      return analyzePriceTagOrReceipt(
+        rawText: combinedRawText,
+        lines: allObservations,
+      );
+    } catch (e) {
+      debugPrint('scanPriceTagOrReceipt hatası: $e');
+      final rawText = await recognizeReceiptText(imagePath);
+      return analyzePriceTagOrReceipt(rawText: rawText);
+    }
+  }
+
+  Future<({String structuredText, List<OcrLineObservation> lines})> _runMlKitStructuredPass(
+    String imagePath, {
+    required String passName,
+  }) async {
+    final inputImage = InputImage.fromFilePath(imagePath);
+    final RecognizedText recognizedText =
+        await _textRecognizer.processImage(inputImage);
+
+    final allLines = <TextLine>[];
+    for (final block in recognizedText.blocks) {
+      allLines.addAll(block.lines);
+    }
+
+    if (allLines.isEmpty) {
+      return (structuredText: recognizedText.text.trim(), lines: <OcrLineObservation>[]);
+    }
+
+    // Görüntü boyutlarını kutulardan güvenli şekilde tahmin et (normalize 0..1 koordinat için)
+    double maxRight = 1.0;
+    double maxBottom = 1.0;
+    for (final l in allLines) {
+      if (l.boundingBox.right > maxRight) maxRight = l.boundingBox.right;
+      if (l.boundingBox.bottom > maxBottom) maxBottom = l.boundingBox.bottom;
+    }
+
+    // Aynı yatay satırdaki parçaları birleştir (örn: "95,00" ile "TL" yan yana ayrı bloksa!)
+    allLines.sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
+    final mergedRows = <String>[];
+    final observations = <OcrLineObservation>[];
+    final visited = <TextLine>{};
+
+    for (int i = 0; i < allLines.length; i++) {
+      final current = allLines[i];
+      if (visited.contains(current)) continue;
+
+      final rowGroup = <TextLine>[current];
+      visited.add(current);
+
+      final currentY = current.boundingBox.center.dy;
+      final currentH = current.boundingBox.height;
+      final yTolerance = (currentH * 1.15).clamp(8.0, 48.0);
+
+      for (int j = i + 1; j < allLines.length; j++) {
+        final other = allLines[j];
+        if (visited.contains(other)) continue;
+
+        final otherY = other.boundingBox.center.dy;
+        final isVerticalOverlap = (other.boundingBox.bottom >= current.boundingBox.top &&
+            other.boundingBox.top <= current.boundingBox.bottom);
+        final isCenterClose = (otherY - currentY).abs() <= yTolerance;
+
+        if (isVerticalOverlap || isCenterClose) {
+          rowGroup.add(other);
+          visited.add(other);
+        }
+      }
+
+      rowGroup.sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
+      final mergedText = rowGroup.map((l) => l.text.trim()).where((s) => s.isNotEmpty).join(' ');
+      if (mergedText.isEmpty) continue;
+      mergedRows.add(mergedText);
+
+      // Satırdaki en yüksek öğenin punto yüksekliğini koru (örn. büyük "95,00" + küçük "TL")
+      double minL = rowGroup.first.boundingBox.left;
+      double minT = rowGroup.first.boundingBox.top;
+      double maxR = rowGroup.first.boundingBox.right;
+      double maxB = rowGroup.first.boundingBox.bottom;
+      double maxLineH = rowGroup.first.boundingBox.height;
+      for (final item in rowGroup) {
+        if (item.boundingBox.left < minL) minL = item.boundingBox.left;
+        if (item.boundingBox.top < minT) minT = item.boundingBox.top;
+        if (item.boundingBox.right > maxR) maxR = item.boundingBox.right;
+        if (item.boundingBox.bottom > maxB) maxB = item.boundingBox.bottom;
+        if (item.boundingBox.height > maxLineH) maxLineH = item.boundingBox.height;
+      }
+
+      observations.add(
+        OcrLineObservation(
+          text: mergedText,
+          left: minL / maxRight,
+          top: minT / maxBottom,
+          width: (maxR - minL) / maxRight,
+          height: maxLineH / maxBottom,
+          pass: passName,
+        ),
+      );
+    }
+
+    return (
+      structuredText: mergedRows.join('\n'),
+      lines: observations,
+    );
+  }
+
+  /// Kırmızı "SON FIRSAT / İNDİRİM" etiketleri için kırmızı kanalı çıkarıp kontrast artırır.
+  /// Kırmızı zemin bembeyaz, siyah rakamlar simsiyah hale gelir.
+  Future<({File file, double redRatio})?> _prepareRedChannelImage(String sourcePath) async {
+    try {
+      final bytes = await File(sourcePath).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1600);
+      final frame = await codec.getNextFrame();
+      final img = frame.image;
+      final w = img.width;
+      final h = img.height;
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      img.dispose();
+      if (byteData == null) return null;
+
+      final rgba = Uint8List.fromList(byteData.buffer.asUint8List());
+      final totalPixels = w * h;
+      int redPixels = 0;
+      int minR = 255;
+      int maxR = 0;
+
+      for (int i = 0; i < rgba.length; i += 4) {
+        final r = rgba[i];
+        final g = rgba[i + 1];
+        final b = rgba[i + 2];
+        if (r > 135 && (r - g) > 55 && (r - b) > 55) {
+          redPixels++;
+        }
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+      }
+
+      final redRatio = redPixels / math.max(1, totalPixels);
+      final range = math.max(1, maxR - minR);
+
+      for (int i = 0; i < rgba.length; i += 4) {
+        final r = rgba[i];
+        final norm = ((r - minR) * 255.0) / range;
+        final stretched = ((norm - 128.0) * 1.55 + 128.0).round().clamp(0, 255);
+        rgba[i] = stretched;
+        rgba[i + 1] = stretched;
+        rgba[i + 2] = stretched;
+        rgba[i + 3] = 255;
+      }
+
+      final completer = Completer<ui.Image>();
+      ui.decodeImageFromPixels(
+        rgba,
+        w,
+        h,
+        ui.PixelFormat.rgba8888,
+        completer.complete,
+      );
+      final processedImg = await completer.future;
+      final pngBytes = await processedImg.toByteData(format: ui.ImageByteFormat.png);
+      processedImg.dispose();
+      if (pngBytes == null) return null;
+
+      final tempDir = await getTemporaryDirectory();
+      final outFile = File(
+        '${tempDir.path}${Platform.pathSeparator}ocr_red_${DateTime.now().millisecondsSinceEpoch}.png',
+      );
+      await outFile.writeAsBytes(pngBytes.buffer.asUint8List());
+      return (file: outFile, redRatio: redRatio);
+    } catch (e) {
+      debugPrint('Kırmızı kanal ön-işleme atlandı: $e');
+      return null;
+    }
+  }
+
+  /// Raf Fiyat Etiketi veya Market Fişi metnini (+ varsa punto/konum gözlemlerini) analiz eder.
+  /// - Binlik ayırıcılı fiyatları (1.449,00 TL, 2.859,00 TL) tam okur.
+  /// - Amper/ölçü (3.1A, 4.1A, 1MT, 1000MM), tarih (28/10/2026) ve barkodları (8694051010013) kesin eler.
+  /// - Kırmızı indirim etiketlerindeki üstü çizili eski fiyatı (185,00 / 215,00) ayırt edip güncel fiyatı (95,00 / 45,00) seçer.
+  PriceScanResult analyzePriceTagOrReceipt({
+    required String rawText,
+    List<OcrLineObservation> lines = const [],
+  }) {
+    final normalizedAll = _normalizeTurkishForReceiptOcr(rawText);
+
+    // 1) Fiş mi kontrol et
+    final isReceipt = normalizedAll.contains('FIS NO') ||
+        normalizedAll.contains('TOPKDV') ||
+        normalizedAll.contains('GENEL TOPLAM') ||
+        normalizedAll.contains('TOPLAM') ||
+        normalizedAll.contains('KURUMLAR V.D') ||
+        normalizedAll.contains('KASIYER');
+
+    if (isReceipt) {
+      final receiptAnalysis = analyzeReceipt(rawText);
+      String receiptName = 'Market Alışveriş Fişi 🧾';
+      if (normalizedAll.contains('SOK')) {
+        receiptName = 'ŞOK Market Fişi 🧾';
+      } else if (normalizedAll.contains('BIM')) {
+        receiptName = 'BİM Market Fişi 🧾';
+      } else if (normalizedAll.contains('A101')) {
+        receiptName = 'A101 Market Fişi 🧾';
+      } else if (normalizedAll.contains('MIGROS')) {
+        receiptName = 'Migros Market Fişi 🧾';
+      }
+      return PriceScanResult(
+        primaryPrice: receiptAnalysis.primaryTotal,
+        candidates: receiptAnalysis.candidates,
+        detectedName: receiptName,
+        isReceipt: true,
+        rawText: rawText,
+      );
+    }
+
+    // 2) Raf Fiyat Etiketi Analizi
+    final obsList = lines.isNotEmpty
+        ? lines
+        : rawText
+            .split('\n')
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty && l != '---')
+            .toList()
+            .asMap()
+            .entries
+            .map((e) => OcrLineObservation(
+                  text: e.value,
+                  top: e.key / 20.0,
+                  height: 0.0,
+                ))
+            .toList();
+
+    // En yüksek puntoyu bul (normalize etmek için)
+    double maxHeight = 0.0;
+    for (final o in obsList) {
+      if (o.height > maxHeight) maxHeight = o.height;
+    }
+
+    // Her fiyat oluşumunu konumu ve bağlamıyla topla
+    final occurrences = <({
+      double price,
+      int lineIndex,
+      double top,
+      double left,
+      double height,
+      double confidence,
+      bool hasCurrency,
+      bool isUnitPriceLine,
+      bool hasTwoDecimals,
+      bool hasThousandsDot,
+      String lineText,
+    })>[];
+
+    final unitPriceValues = <int>{};
+
+    for (int idx = 0; idx < obsList.length; idx++) {
+      final obs = obsList[idx];
+      final line = obs.text;
+      final upper = _normalizeTurkishForReceiptOcr(line);
+
+      // Barkod / tarih / menşei / değişim tarihi satırlarını atla
+      if (upper.contains('DEGISIM TARIH') ||
+          upper.contains('FIYAT DEGISIM') ||
+          upper.contains('MENSEI') ||
+          upper.contains('MENSE')) {
+        continue;
+      }
+
+      final isUnitPriceLine = RegExp(r'(?:TL|₺)\s*/\s*(?:ADET|KG|LT|GR|MT|M)\b', caseSensitive: false).hasMatch(upper) ||
+          RegExp(r'\b(?:ADET|BIRIM)\b', caseSensitive: false).hasMatch(upper);
+
+      final hasCurrency = RegExp(r'(?:TL|₺|TRY|\bTU\b|\bTI\b)', caseSensitive: false).hasMatch(line);
+
+      final extracted = extractPricesFromTagLine(line);
+      for (final hit in extracted) {
+        if (isUnitPriceLine) {
+          unitPriceValues.add(hit.price.round());
+        }
+        occurrences.add((
+          price: hit.price,
+          lineIndex: idx,
+          top: obs.top,
+          left: obs.left,
+          height: obs.height,
+          confidence: obs.confidence,
+          hasCurrency: hasCurrency || hit.hasCurrency,
+          isUnitPriceLine: isUnitPriceLine,
+          hasTwoDecimals: hit.hasTwoDecimals,
+          hasThousandsDot: hit.hasThousandsDot,
+          lineText: line,
+        ));
+      }
+    }
+
+    if (occurrences.isEmpty) {
+      return PriceScanResult(
+        primaryPrice: null,
+        candidates: const [],
+        detectedName: _extractProductNameFromTag(rawText, obsList),
+        isReceipt: false,
+        rawText: rawText,
+      );
+    }
+
+    // Her benzersiz fiyat adayını puanla
+    final scoreByPrice = <double, double>{};
+
+    for (final occ in occurrences) {
+      double score = 0.0;
+
+      // A) Punto / yazı yüksekliği puanı (en büyük puntolu fiyat en yüksek puanı alır!)
+      if (maxHeight > 0.0 && occ.height > 0.0) {
+        final relHeight = (occ.height / maxHeight).clamp(0.0, 1.0);
+        score += relHeight * 125.0;
+      }
+
+      // A2) OCR okuma güveni puanı (Tesseract confidence 0..100)
+      if (occ.confidence > 0.0) {
+        score += (occ.confidence.clamp(0.0, 100.0) / 100.0) * 55.0;
+      }
+
+      // B) Para birimi (TL / ₺) puanı
+      if (occ.hasCurrency) {
+        score += 90.0;
+      }
+
+      // B2) Binlik ayırıcılı gerçek fiyat formatı (örn. "2.859,00") bonusu
+      if (occ.hasThousandsDot) {
+        score += 45.0;
+      }
+
+      // C) Birim fiyat teyidi (örn. "95 TL / ADET" veya "2859.00 TL/ADET" ile aynı ana fiyat!)
+      if (!occ.isUnitPriceLine && unitPriceValues.contains(occ.price.round())) {
+        score += 85.0;
+      }
+      if (occ.isUnitPriceLine) {
+        // Tek başına birim fiyat satırı da yedek olarak geçerlidir ama ana büyük fiyat tercih edilir
+        score += 40.0;
+      }
+
+      // D) İki haneli kuruş biçimi (",00", ",90", ".00")
+      if (occ.hasTwoDecimals) {
+        score += 35.0;
+      }
+
+      // E) Merkez / ana etiket bölgesi bonusu (çok altta/kenarda kalan başka raf etiketine karşı)
+      if (occ.top > 0.0 && occ.top < 0.78) {
+        score += 20.0;
+      } else if (occ.top >= 0.80) {
+        score -= 35.0;
+      }
+
+      // F) Üstü çizili / eski fiyat tespiti:
+      // Bu adayın hemen altında daha düşük değerde VE (daha büyük puntolu veya TL etiketli) bir fiyat varsa
+      // bu aday eski (üstü çizili) fiyattır -> güçlü ceza!
+      final isLikelyStruckOldPrice = occurrences.any((other) {
+        if ((other.price - occ.price).abs() < 0.01) return false;
+        if (other.isUnitPriceLine) return false;
+        final isBelow = (maxHeight > 0 && other.top > 0 && occ.top > 0)
+            ? (other.top > occ.top && (other.top - occ.top) < 0.25)
+            : (other.lineIndex > occ.lineIndex && (other.lineIndex - occ.lineIndex) <= 3);
+        final otherIsCheaper = other.price < occ.price;
+        final otherLooksMain = other.hasCurrency ||
+            (maxHeight > 0 && other.height > occ.height * 1.15) ||
+            unitPriceValues.contains(other.price.round());
+        return isBelow && otherIsCheaper && otherLooksMain;
+      });
+
+      if (isLikelyStruckOldPrice && !unitPriceValues.contains(occ.price.round())) {
+        score -= 115.0;
+      }
+
+      // Aynı fiyat 2 geçişte (enhanced + redChannel) birden çıktıysa güven bonusu
+      if (scoreByPrice.containsKey(occ.price)) {
+        final prev = scoreByPrice[occ.price]!;
+        scoreByPrice[occ.price] = math.max(prev, score) + 25.0;
+      } else {
+        scoreByPrice[occ.price] = score;
+      }
+    }
+
+    final sortedCandidates = scoreByPrice.keys.toList()
+      ..sort((a, b) {
+        final diff = (scoreByPrice[b] ?? 0).compareTo(scoreByPrice[a] ?? 0);
+        if (diff != 0) return diff;
+        return b.compareTo(a);
+      });
+
+    return PriceScanResult(
+      primaryPrice: sortedCandidates.isNotEmpty ? sortedCandidates.first : null,
+      candidates: sortedCandidates.take(6).toList(),
+      detectedName: _extractProductNameFromTag(rawText, obsList),
+      isReceipt: false,
+      rawText: rawText,
+    );
+  }
+
+  /// Bir raf etiketi satırından teknik birimleri/tarihleri/barkodları eleyerek gerçek fiyatları çıkarır.
+  List<({double price, bool hasCurrency, bool hasTwoDecimals, bool hasThousandsDot})> extractPricesFromTagLine(String line) {
+    if (line.trim().isEmpty) return [];
+
+    // 1. Önce tarih, saat, KDV oranı, teknik birim ve 7+ haneli barkodları satırdan maskele
+    var cleaned = line;
+    // Tarihler: 28/10/2026, 23.10.2026, 21-05-2026
+    cleaned = cleaned.replaceAll(RegExp(r'\b\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4}\b'), ' ');
+    // Saatler: 14:35, 14:35:20
+    cleaned = cleaned.replaceAll(RegExp(r'\b\d{1,2}:\d{2}(?::\d{2})?\b'), ' ');
+    // Yüzde / KDV oranları: %18, %20, %10
+    cleaned = cleaned.replaceAll(RegExp(r'%\s*\d+(?:[\.,]\d+)?'), ' ');
+    // Teknik birimler (3.1A, 4.1 A, 1MT, 1000 MM, 1L, 500GR, 250ML, 12V, 20W, 64GB, vb.)
+    cleaned = cleaned.replaceAll(
+      RegExp(
+        r'(?<!\d)\d+(?:[\.,]\d+)?\s*(?:MAH|GHZ|MHZ|KHZ|HZ|MM|CM|MT|ML|LT|GR|KG|GB|MB|TB|KW|PX|RPM|INCH|M|L|G|A|V|W)\b',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    // Ürün raf/model kodları (AW1-5, AG5-6, WB-B218, B3, E1)
+    cleaned = cleaned.replaceAll(RegExp(r'\b[A-Za-z]{1,4}\d+(?:-\d+)?\b'), ' ');
+    // 7 veya daha fazla haneli barkod / stok numaraları (8694051010013, 9995092, 3805899)
+    cleaned = cleaned.replaceAll(RegExp(r'(?<!\d)\d{7,}(?!\d)'), ' ');
+
+    final results = <({double price, bool hasCurrency, bool hasTwoDecimals, bool hasThousandsDot})>[];
+    final seenSpans = <(int, int)>[];
+
+    bool overlaps(int start, int end) {
+      return seenSpans.any((s) => start < s.$2 && end > s.$1);
+    }
+
+    // Kalıp 1: Türkiye binlik ayırıcılı ondalık fiyat (1.449,00 | 2.859,00 | 1,449,00 | 1 449,00 | 1,449.00)
+    final thousandsReg = RegExp(
+      r'(?:₺|TL)?\s*(\d{1,3}(?:[\.,\s]\d{3})+[\.,]\d{2})\s*(TL|₺)?(?!\d)',
+      caseSensitive: false,
+    );
+    for (final m in thousandsReg.allMatches(cleaned)) {
+      if (overlaps(m.start, m.end)) continue;
+      final val = parseReceiptPrice(m.group(1));
+      if (val != null && val >= 0.5 && val <= 250000) {
+        final hasCurr = (m.group(2) != null) || m.group(0)!.contains('₺') || m.group(0)!.toUpperCase().contains('TL');
+        results.add((price: val, hasCurrency: hasCurr, hasTwoDecimals: true, hasThousandsDot: true));
+        seenSpans.add((m.start, m.end));
+      }
+    }
+
+    // Kalıp 2: Standart 2 ondalıklı fiyat (95,00 | 45,00 | 2859.00 | 24,90 | 95, 00)
+    final decimalReg = RegExp(
+      r'(?:₺|TL)?\s*(\d{1,6}[\.,]\s?\d{2})\s*(TL|₺)?(?!\d)',
+      caseSensitive: false,
+    );
+    for (final m in decimalReg.allMatches(cleaned)) {
+      if (overlaps(m.start, m.end)) continue;
+      final val = parseReceiptPrice(m.group(1));
+      if (val != null && val >= 0.5 && val <= 250000) {
+        final hasCurr = (m.group(2) != null) || m.group(0)!.contains('₺') || m.group(0)!.toUpperCase().contains('TL');
+        results.add((price: val, hasCurrency: hasCurr, hasTwoDecimals: true, hasThousandsDot: false));
+        seenSpans.add((m.start, m.end));
+      }
+    }
+
+    // Kalıp 2b: Bulanık etikette virgülü boşluk okunmuş fiyat (örn. "95 00 TL" veya "01440 90")
+    final spacedCentsReg = RegExp(
+      r'(?<!\d)0?(\d{1,3}(?:\.\d{3})*|[1-9]\d{1,3})\s+(00|50|90|95|99)(?:\s*(TL|₺))?(?!\d)',
+      caseSensitive: false,
+    );
+    for (final m in spacedCentsReg.allMatches(cleaned)) {
+      if (overlaps(m.start, m.end)) continue;
+      final merged = '${m.group(1)},${m.group(2)}';
+      final val = parseReceiptPrice(merged);
+      if (val != null && val >= 5.0 && val <= 250000) {
+        results.add((price: val, hasCurrency: m.group(3) != null, hasTwoDecimals: true, hasThousandsDot: false));
+        seenSpans.add((m.start, m.end));
+      }
+    }
+
+    // Kalıp 3: Yanında doğrudan TL, ₺ veya OCR bozulması (TU/TI) bulunan tam sayı (95 TL | 45 TL / ADET | ₺150 | 1.449 TL)
+    final currencyIntReg = RegExp(
+      r'(?:(₺|TL)\s*(\d{1,3}(?:\.\d{3})+|\d{1,6})|(\d{1,3}(?:\.\d{3})+|\d{1,6})\s*(TL|₺|TU\b|TI\b))(?!\d)',
+      caseSensitive: false,
+    );
+    for (final m in currencyIntReg.allMatches(cleaned)) {
+      if (overlaps(m.start, m.end)) continue;
+      final rawNum = m.group(2) ?? m.group(3);
+      final val = parseReceiptPrice(rawNum);
+      if (val != null && val >= 1.0 && val <= 250000) {
+        results.add((price: val, hasCurrency: true, hasTwoDecimals: false, hasThousandsDot: false));
+        seenSpans.add((m.start, m.end));
+      }
+    }
+
+    // Kalıp 4 (Bulanık Etiket Kurtarma): Virgülü silikleşip birleşmiş kuruşlu fiyat (örn. "144900" -> 1449.00, "9500" -> 95.00)
+    if (results.isEmpty) {
+      final mergedCentsReg = RegExp(r'(?<!\d)([1-9]\d{1,3})00(?!\d)');
+      for (final m in mergedCentsReg.allMatches(cleaned)) {
+        if (overlaps(m.start, m.end)) continue;
+        final fullStr = m.group(0)!;
+        if (fullStr == '1000' || fullStr == '2000' || fullStr == '3000') continue;
+        final liraPart = double.tryParse(m.group(1)!);
+        if (liraPart != null && liraPart >= 10 && liraPart <= 9999) {
+          results.add((price: liraPart, hasCurrency: false, hasTwoDecimals: false, hasThousandsDot: false));
+          seenSpans.add((m.start, m.end));
+        }
+      }
+    }
+
+    return results;
+  }
+
+  String _extractProductNameFromTag(String rawText, List<OcrLineObservation> obsList) {
+    final lower = rawText.toLowerCase();
+    const commonItems = [
+      'ekmek', 'süt', 'peynir', 'yoğurt', 'yumurta', 'zeytin', 'makarna',
+      'pirinç', 'çay', 'kahve', 'şeker', 'tuz', 'yağ', 'bisküvi', 'çikolata',
+      'su', 'elma', 'muz', 'domates', 'salatalık', 'patates', 'soğan', 'deterjan',
+      'sabun', 'şampuan', 'diş macunu', 'peçete', 'meyve suyu', 'baget', 'piliç', 'dana',
+    ];
+    for (final item in commonItems) {
+      if (RegExp('(?:^|\\s)$item(?:\\s|\$)', caseSensitive: false).hasMatch(lower)) {
+        return item[0].toUpperCase() + item.substring(1);
+      }
+    }
+
+    // Üst satırlardan gerçek etiket ürün başlığını yakala (örn. "WB - IOS USB KABLO", "STAR DAYANIKLI AHSAP OKEY")
+    const ignoreKeywords = [
+      'SON FIRSAT', 'YERLI URETIM', 'KDV DAHIL', 'FIYAT DEGISIM', 'MENSEI',
+      'ADET', 'TL', 'INDIRIM', 'KAMPANYA',
+    ];
+    for (final obs in obsList) {
+      final line = obs.text.trim();
+      if (line.length < 4 || line.length > 48) continue;
+      final upper = _normalizeTurkishForReceiptOcr(line);
+      if (ignoreKeywords.any((kw) => upper == kw || upper.startsWith(kw))) continue;
+      // Sadece sayı/sembol veya barkod/fiyat satırı olmasın
+      final letterCount = RegExp(r'[A-Za-zÇĞİÖŞÜçğıöşü]').allMatches(line).length;
+      if (letterCount >= 4 && !RegExp(r'\d{1,3}(?:\.\d{3})*[\.,]\d{2}').hasMatch(line)) {
+        return line;
+      }
+    }
+
+    return 'Market Ürünü';
+  }
+
   /// Türk market fişlerinden genel toplamı ve alternatif fiyat adaylarını hassas biçimde çıkarır.
   ReceiptAnalysisResult analyzeReceipt(String rawText) {
     if (rawText.trim().isEmpty) {
@@ -285,12 +970,19 @@ class OcrTranslationService {
     if (line.endsWith('-') || line.contains('-%') || line.contains('İNDİRİM') || line.contains('INDIRIM')) {
       return [];
     }
+    // Tarihleri ve teknik birimleri temizle
+    var cleaned = line.replaceAll(RegExp(r'\b\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4}\b'), ' ');
+    cleaned = cleaned.replaceAll(
+      RegExp(r'(?<!\d)\d+(?:[\.,]\d+)?\s*(?:MAH|GHZ|MHZ|MM|CM|MT|ML|LT|GR|KG|GB|MB|A|V|W)\b', caseSensitive: false),
+      ' ',
+    );
+
     final regex = RegExp(
-      r'[*xX+₺TLtl\s:]*(\d{1,6}[\.,]\d{2})(?!\d)|(?:\*|TL|₺)\s*(\d{1,6})(?!\d)',
+      r'[*xX+₺TLtl\s:]*(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,6}[\.,]\d{2})(?!\d)|(?:\*|TL|₺)\s*(\d{1,3}(?:\.\d{3})+|\d{1,6})(?!\d)',
       caseSensitive: false,
     );
     final results = <double>[];
-    for (final m in regex.allMatches(line)) {
+    for (final m in regex.allMatches(cleaned)) {
       final str = m.group(1) ?? m.group(2);
       final p = parseReceiptPrice(str);
       if (p != null && p > 0.5) {
@@ -307,11 +999,38 @@ class OcrTranslationService {
         .replaceAll('*', '')
         .replaceAll('₺', '')
         .replaceAll('TL', '')
-        .replaceAll('tl', '');
+        .replaceAll('tl', '')
+        .trim();
+    if (clean.isEmpty) return null;
+
     if (clean.contains(',') && clean.contains('.')) {
-      clean = clean.replaceAll('.', '').replaceAll(',', '.');
+      // Hangisi son ayırıcı ise o ondalık (kuruş) ayırıcısıdır:
+      // 1.449,00 -> nokta binlik, virgül ondalık; 1,449.00 -> virgül binlik, nokta ondalık
+      final lastComma = clean.lastIndexOf(',');
+      final lastDot = clean.lastIndexOf('.');
+      if (lastComma > lastDot) {
+        clean = clean.replaceAll('.', '').replaceAll(',', '.');
+      } else {
+        clean = clean.replaceAll(',', '');
+      }
     } else if (clean.contains(',')) {
-      clean = clean.replaceAll(',', '.');
+      final parts = clean.split(',');
+      if (parts.length > 2) {
+        // Örn: OCR noktayı virgül okumuşsa "1,449,00" -> "1449.00"
+        final dec = parts.removeLast();
+        clean = '${parts.join('')}.$dec';
+      } else {
+        clean = clean.replaceAll(',', '.');
+      }
+    } else if (RegExp(r'^\d{1,3}(?:\.\d{3})+$').hasMatch(clean)) {
+      // Sadece binlik noktalı tam sayı (örn. 1.449 veya 2.859)
+      clean = clean.replaceAll('.', '');
+    } else {
+      final dotParts = clean.split('.');
+      if (dotParts.length > 2) {
+        final dec = dotParts.removeLast();
+        clean = '${dotParts.join('')}.$dec';
+      }
     }
     return double.tryParse(clean);
   }

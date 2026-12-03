@@ -4,7 +4,7 @@ import '../../models/calendar_activity.dart';
 import '../../services/inactivity_help_service.dart';
 import '../../services/routine_calendar_service.dart';
 import '../../theme/app_theme.dart';
-import 'free_time_planner_screen.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 enum CalendarViewMode { table, daily }
 
@@ -22,8 +22,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
   late DateTime _currentMonday;
   bool _isLoading = true;
 
-  // Görünüm modu: Tablo Görünümü (Haftalık Tam Tablo) vs Günlük Detay
-  CalendarViewMode _viewMode = CalendarViewMode.table;
+  // Görünüm modu: Varsayılan Günlük Detay, istenirse Haftalık Tablo
+  CalendarViewMode _viewMode = CalendarViewMode.daily;
 
   // dayIndex (0..6) -> slotIndex (0..4) -> List<CalendarActivity> (en fazla 3)
   Map<int, Map<int, List<CalendarActivity>>> _schedule = {};
@@ -50,6 +50,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final todayWeekday = DateTime.now().weekday; // 1: Pazartesi .. 7: Pazar
     _selectedDayIndex = (todayWeekday - 1).clamp(0, 6);
     _loadSchedule();
+    ModuleGuideHelper.showOnScreenOpen(context, 'calendar');
   }
 
   void _initTts() async {
@@ -60,9 +61,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   void _speak(String text) async {
-    try {
-      await _tts.speak(text);
-    } catch (_) {}
+    // Otomatik konuşan bot sesi kaldırıldı; kullanıcı üstteki ses (🔊) ikonundan isteğe bağlı dinleyebilir.
   }
 
   Future<void> _loadSchedule() async {
@@ -354,6 +353,32 @@ class _CalendarScreenState extends State<CalendarScreen> {
     super.dispose();
   }
 
+  Widget _buildViewModeTextButton({
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.buttonIndigo : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: isSelected ? Colors.white : const Color(0xFF475569),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mondayStr = '${_currentMonday.day} ${RoutineCalendarService.monthNamesTr[_currentMonday.month]}';
@@ -365,6 +390,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
@@ -384,33 +410,46 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ],
         ),
         actions: [
-          // Görünüm Değiştirici: Tablo (Tüm Hafta) vs Günlük Detay
-          IconButton(
-            icon: Icon(
-              _viewMode == CalendarViewMode.table ? Icons.view_agenda_rounded : Icons.table_chart_rounded,
-              color: AppColors.buttonIndigo,
+          const ModuleGuideInfoButton(moduleKey: 'calendar'),
+          // Yazılı Görünüm Değiştirici: Günlük / Haftalık
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildViewModeTextButton(
+                      label: 'Günlük',
+                      isSelected: _viewMode == CalendarViewMode.daily,
+                      onTap: () {
+                        if (_viewMode != CalendarViewMode.daily) {
+                          setState(() => _viewMode = CalendarViewMode.daily);
+                          _speak('Günlük takvim açıldı.');
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 2),
+                    _buildViewModeTextButton(
+                      label: 'Haftalık',
+                      isSelected: _viewMode == CalendarViewMode.table,
+                      onTap: () {
+                        if (_viewMode != CalendarViewMode.table) {
+                          setState(() => _viewMode = CalendarViewMode.table);
+                          _speak('Haftalık takvim açıldı.');
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
             ),
-            tooltip: _viewMode == CalendarViewMode.table ? 'Günlük Görünüme Geç' : 'Haftalık Tabloya Geç',
-            onPressed: () {
-              setState(() {
-                _viewMode = _viewMode == CalendarViewMode.table ? CalendarViewMode.daily : CalendarViewMode.table;
-              });
-              _speak(_viewMode == CalendarViewMode.table ? 'Haftalık tablo görünümü açıldı.' : 'Günlük detay görünümü açıldı.');
-            },
-          ),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFF7C3AED),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            icon: const Icon(Icons.celebration_rounded, size: 18),
-            label: const Text('SZ Planla', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const FreeTimePlannerScreen()),
-              ).then((_) => _loadSchedule());
-            },
           ),
         ],
       ),
@@ -430,27 +469,35 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         onPressed: () => _changeWeek(-1),
                         tooltip: 'Önceki Hafta',
                       ),
-                      Column(
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _viewMode == CalendarViewMode.table
-                                    ? (RoutineCalendarService.calendarTexts['tableSubtitle'] ?? 'HAFTALIK PLAN TABLOSU')
-                                    : (RoutineCalendarService.calendarTexts['dailySubtitle'] ?? 'GÜNLÜK DETAY PLANI'),
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.buttonIndigo, letterSpacing: 0.8),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(_viewMode == CalendarViewMode.table ? Icons.grid_view_rounded : Icons.view_day_rounded, size: 13, color: AppColors.buttonIndigo),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '$mondayStr - $sundayStr',
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
-                          ),
-                        ],
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _viewMode == CalendarViewMode.table
+                                        ? (RoutineCalendarService.calendarTexts['tableSubtitle'] ?? 'HAFTALIK PLAN TABLOSU')
+                                        : (RoutineCalendarService.calendarTexts['dailySubtitle'] ?? 'GÜNLÜK DETAY PLANI'),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.buttonIndigo, letterSpacing: 0.8),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(_viewMode == CalendarViewMode.table ? Icons.grid_view_rounded : Icons.view_day_rounded, size: 13, color: AppColors.buttonIndigo),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$mondayStr - $sundayStr',
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                            ),
+                          ],
+                        ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.chevron_right_rounded, size: 28),

@@ -7,6 +7,7 @@ import '../../services/tts_service.dart';
 import '../../services/voice_dictation_service.dart';
 import '../../theme/app_theme.dart';
 import '../../services/teacher_sync_service.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 /// Form Seçenekleri (Word Belgeleri)
 enum EvaluationFormType {
@@ -133,6 +134,7 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1000),
     );
+    ModuleGuideHelper.showOnScreenOpen(context, 'self_eval');
   }
 
   // Yönetim Panelinden güncellenen dinamik soru listeleri (varsa)
@@ -1250,6 +1252,7 @@ class _SelfEvaluationScreenState extends State<SelfEvaluationScreen>
           ),
         ),
         actions: [
+          const ModuleGuideInfoButton(moduleKey: 'self_eval'),
           if (_activeFormType != null) ...[
             IconButton(
               icon: Icon(

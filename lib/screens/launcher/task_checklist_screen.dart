@@ -3,6 +3,7 @@ import '../../services/teacher_sync_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 import 'social_story_library_screen.dart';
 
 class TaskChecklistScreen extends StatefulWidget {
@@ -77,6 +78,7 @@ class _TaskChecklistScreenState extends State<TaskChecklistScreen>
     _tabCtrl = TabController(length: 2, vsync: this);
     _initTts();
     _loadTeacherTasks();
+    ModuleGuideHelper.showOnScreenOpen(context, 'tasks');
   }
 
   Future<void> _loadTeacherTasks() async {
@@ -244,6 +246,7 @@ class _TaskChecklistScreenState extends State<TaskChecklistScreen>
           ],
         ),
         actions: [
+          const ModuleGuideInfoButton(moduleKey: 'tasks'),
           IconButton(
             icon: _isLoadingTeacherTasks
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.green))

@@ -97,7 +97,7 @@ void main() {
   });
 
   group('3. Widget Testleri: Takvim, Serbest Zaman, Nakit ve Kredi Kartı', () {
-    testWidgets('Takvim Ekranı 5 zaman dilimini ve kilitli yemekleri doğru render etmeli', (tester) async {
+    testWidgets('Takvim Ekranı varsayılan günlük görünümle açılmalı, SZ Planla olmamalı ve Haftalık butonla tabloya geçmeli', (tester) async {
       tester.view.physicalSize = const Size(400, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -106,6 +106,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Takvimim'), findsOneWidget);
+      expect(find.text('SZ Planla'), findsNothing);
+      expect(find.text('Günlük'), findsOneWidget);
+      expect(find.text('Haftalık'), findsOneWidget);
+      expect(find.text('GÜNLÜK DETAY PLANI'), findsOneWidget);
+
+      await tester.tap(find.text('Haftalık'));
+      await tester.pumpAndSettle();
+
       expect(find.text('1. ÖĞLE\nÖNCESİ'), findsOneWidget);
       expect(find.text('2. ÖĞLE\nYEMEĞİ'), findsOneWidget);
       expect(find.text('3. ÖĞLE\nSONRASI'), findsOneWidget);
@@ -139,6 +147,7 @@ void main() {
 
       expect(find.text('Nakit Para Defterim'), findsOneWidget);
       expect(find.text('Alışverişi Başlat 🛒'), findsOneWidget);
+      expect(find.text('Fiyat Tara 📸'), findsNothing);
       expect(find.text('200 TL'), findsOneWidget);
       expect(find.text('100 TL'), findsOneWidget);
       expect(find.text('50 TL'), findsOneWidget);
@@ -171,29 +180,40 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Alışveriş Modu 🛒'), findsOneWidget);
-      expect(find.text('İlk Ürünü Ekle'), findsOneWidget);
+      expect(find.text('Fotoğrafı Tara 📸'), findsOneWidget);
+      expect(find.text('Elle Ekle'), findsOneWidget);
+      expect(find.text('Fiyat Tara 📸'), findsNothing);
+      expect(find.text('Kamerayı Aç ve Etiketi Tara 📷'), findsNothing);
+
+      // Fotoğrafı Tara penceresinde sadece Kamera seçeneği olmalı
+      await tester.tap(find.text('Fotoğrafı Tara 📸'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kamerayı Başlat (Canlı Çekim) 📷'), findsOneWidget);
+      expect(find.text('Galeriden Etiket Görseli Seç 🖼️'), findsNothing);
+      expect(find.text('Örnek Fiyat Etiketiyle Test Et 🏷️'), findsNothing);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
 
       // Ürün Ekle modalını aç
-      await tester.ensureVisible(find.text('İlk Ürünü Ekle'));
-      await tester.tap(find.text('İlk Ürünü Ekle'));
+      await tester.ensureVisible(find.text('Elle Ekle'));
+      await tester.tap(find.text('Elle Ekle'));
       await tester.pumpAndSettle();
 
-      // Virgülün Solu ipucu ve +1 TL yuvarlama metni görünmeli
-      expect(find.textContaining('virgülün SOLUNDAKİ'), findsOneWidget);
-      expect(find.text('+ 1 TL Yuvarlama'), findsOneWidget);
+      // Tam tutar değişmez, kuruş varsa üst liraya yuvarlanır ipucu görünmeli
+      expect(find.textContaining('Tam tutar değişmez'), findsOneWidget);
 
-      // Ürün bilgilerini gir (24 TL -> 25 TL yuvarlanmalı)
+      // Kuruşlu ürün gir (24,90 TL -> 25 TL yuvarlanmalı)
       await tester.enterText(find.widgetWithText(TextField, 'Ürün Adı'), 'Süt ve Ekmek');
-      await tester.enterText(find.widgetWithText(TextField, 'Virgülün Solundaki Tutar (TL)'), '24');
+      await tester.enterText(find.widgetWithText(TextField, 'Ürün Fiyatı (TL)'), '24,90');
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Sepete Ekle (+1 TL)'));
-      await tester.tap(find.text('Sepete Ekle (+1 TL)'));
+      await tester.ensureVisible(find.text('Sepete Ekle (25 TL) ✅'));
+      await tester.tap(find.text('Sepete Ekle (25 TL) ✅'));
       await tester.pumpAndSettle();
 
-      // Sepette 24 TL -> 25 TL olarak listelenmeli
+      // Sepette 24,90 TL -> 25 TL olarak listelenmeli
       expect(find.text('Süt ve Ekmek'), findsOneWidget);
-      expect(find.textContaining('1 TL Yuvarlama: 25 TL'), findsOneWidget);
+      expect(find.text('Etiket: 24,90 TL ➔ Yuvarlanan: 25 TL'), findsOneWidget);
 
       // Alışverişi Bitir & Ödemeye Geç
       await tester.tap(find.text('Alışverişi Bitir & Ödemeye Geç ➔'));
@@ -241,8 +261,12 @@ void main() {
       await tester.tap(find.text('Tamam, Fişimi Aldım ✅'));
       await tester.pumpAndSettle();
 
-      // Cüzdan ekranına dönülmüş ve yeni bakiye üzerinden devam ediliyor olmalı
+      // Cüzdan ekranına dönülmüş, yeni bakiye ve Yapılan Alışverişler geçmişi görünmeli
       expect(find.text('Nakit Para Defterim'), findsOneWidget);
+      await tester.ensureVisible(find.text('Yapılan Alışverişler'));
+      await tester.pumpAndSettle();
+      expect(find.text('Yapılan Alışverişler'), findsOneWidget);
+      expect(find.text('Süt ve Ekmek (25 TL)'), findsOneWidget);
     });
 
     testWidgets('Nakit Para Defterim: Cüzdandaki para fişe yetmiyorsa PARAMIZ YETMİYOR uyarısı ve engeli çalışmalı', (tester) async {
@@ -266,18 +290,22 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ürün Ekle modalını aç
-      await tester.ensureVisible(find.text('İlk Ürünü Ekle'));
-      await tester.tap(find.text('İlk Ürünü Ekle'));
+      await tester.ensureVisible(find.text('Elle Ekle'));
+      await tester.tap(find.text('Elle Ekle'));
       await tester.pumpAndSettle();
 
-      // Ürün bilgilerini gir (24 TL -> 25 TL yuvarlanmalı)
+      // Tam fiyat gir (25 TL -> yuvarlanmadan 25 TL kalmalı, 26 OLMAMALI)
       await tester.enterText(find.widgetWithText(TextField, 'Ürün Adı'), 'Süt ve Ekmek');
-      await tester.enterText(find.widgetWithText(TextField, 'Virgülün Solundaki Tutar (TL)'), '24');
+      await tester.enterText(find.widgetWithText(TextField, 'Ürün Fiyatı (TL)'), '25');
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Sepete Ekle (+1 TL)'));
-      await tester.tap(find.text('Sepete Ekle (+1 TL)'));
+      await tester.ensureVisible(find.text('Sepete Ekle (25 TL) ✅'));
+      await tester.tap(find.text('Sepete Ekle (25 TL) ✅'));
       await tester.pumpAndSettle();
+
+      // Tam tutar 25 TL olarak kalmalı (26 TL değil!)
+      expect(find.text('Tutar: 25 TL'), findsOneWidget);
+      expect(find.textContaining('26 TL'), findsNothing);
 
       // Alışveriş sırasında anlık olarak PARA YETMEDİ uyarısı yazmalı!
       expect(find.text('PARA YETMEDİ! ❌'), findsOneWidget);
@@ -297,6 +325,20 @@ void main() {
 
       expect(find.text('₺25 Yok ❌'), findsOneWidget);
       expect(find.text('Anladım, Paramız Yetmiyor'), findsOneWidget);
+    });
+
+    test('Nakit Para Defterim yuvarlama kuralı: tam tutarlar değişmez, sadece kuruşlular üst TL olur', () {
+      expect(CashLedgerScreen.roundCashPrice(25), 25);
+      expect(CashLedgerScreen.roundCashPrice(25.00), 25);
+      expect(CashLedgerScreen.roundCashPrice(95.00), 95);
+      expect(CashLedgerScreen.roundCashPrice(1449.00), 1449);
+      expect(CashLedgerScreen.roundCashPrice(24.90), 25);
+      expect(CashLedgerScreen.roundCashPrice(24.01), 25);
+      expect(CashLedgerScreen.roundCashPrice(19.50), 20);
+      expect(CashLedgerScreen.parsePriceInput('25'), 25.0);
+      expect(CashLedgerScreen.parsePriceInput('25,00'), 25.0);
+      expect(CashLedgerScreen.parsePriceInput('24,90'), 24.90);
+      expect(CashLedgerScreen.parsePriceInput('1.449,00'), 1449.0);
     });
 
     test('Gerçek Market Fişi (ŞOK / BİM / A101) OCR Toplam Tutar Çıkarma Testi', () {

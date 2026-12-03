@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/disaster_dictionary_data.dart';
 import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 
 class DisasterEmergencyScreen extends StatefulWidget {
   const DisasterEmergencyScreen({super.key});
@@ -273,6 +274,7 @@ class _DisasterEmergencyScreenState extends State<DisasterEmergencyScreen> with 
     _tabController = TabController(length: 2, vsync: this);
     _initTts();
     _loadRemoteDisasterModules();
+    ModuleGuideHelper.showOnScreenOpen(context, 'disaster');
   }
 
   Future<void> _loadRemoteDisasterModules() async {
@@ -654,6 +656,9 @@ class _DisasterEmergencyScreenState extends State<DisasterEmergencyScreen> with 
             Text('Afet ve Acil Durum', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
           ],
         ),
+        actions: const [
+          ModuleGuideInfoButton(moduleKey: 'disaster'),
+        ],
         bottom: TabBar(
           controller: _tabController,
           labelColor: AppColors.buttonIndigo,
@@ -1092,7 +1097,7 @@ class _DisasterBookViewerModalState extends State<_DisasterBookViewerModal> {
   @override
   void initState() {
     super.initState();
-    _speakCurrentPage();
+    // Otomatik konuşma kaldırıldı; kullanıcı isterse sayfadaki dinle butonuna basabilir.
   }
 
   void _speakCurrentPage() {

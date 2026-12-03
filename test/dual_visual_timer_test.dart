@@ -119,5 +119,54 @@ void main() {
 
       service.resetTimer();
     });
+
+    test('Erik Dalı hazır zil seslerinde olmalı ve özel zil sesi eklenip silinebilmeli', () async {
+      final service = VisualTimerService.instance;
+
+      expect(kAvailableSounds.any((s) => s.key == 'erik_dali' && s.title == 'Erik Dalı Gevrektir'), true);
+
+      final added = await service.addCustomSound(
+        title: 'Sevdiğim Şarkı',
+        sourceFilePath: '/tmp/sevdigim_sarki.mp3',
+        copyToAppDir: false,
+      );
+
+      expect(added.isCustom, true);
+      expect(service.allSounds.any((s) => s.key == added.key && s.title == 'Sevdiğim Şarkı'), true);
+
+      service.setTimerSoundOption(service.timer1, added);
+      expect(service.timer1.soundKey, added.key);
+      expect(service.timer1.customAudioPath, '/tmp/sevdigim_sarki.mp3');
+
+      await service.removeCustomSound(added.key);
+      expect(service.allSounds.any((s) => s.key == added.key), false);
+      expect(service.timer1.soundKey, 'erik_dali');
+      expect(service.timer1.customAudioPath, isNull);
+    });
+
+    testWidgets('Sayaç Bitince seçicisi Erik Dalı ile Müzik Ekle ve Ses Kaydet butonlarını göstermeli', (WidgetTester tester) async {
+      final service = VisualTimerService.instance;
+      service.setDualMode(false);
+      service.setTimer1Time(0, 5, 0);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChangeNotifierProvider<VisualTimerService>.value(
+            value: service,
+            child: const VisualTimerScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Sayaç Bitince'));
+      await tester.tap(find.text('Sayaç Bitince'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sayaç Bitince Çalacak Zil Sesi'), findsOneWidget);
+      expect(find.text('Müzik Ekle'), findsOneWidget);
+      expect(find.text('Ses Kaydet'), findsOneWidget);
+      expect(find.text('Erik Dalı Gevrektir'), findsWidgets);
+    });
   });
 }

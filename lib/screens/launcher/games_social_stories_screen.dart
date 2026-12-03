@@ -3,6 +3,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/teacher_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/module_guide_dialog.dart';
 import 'social_story_library_screen.dart';
 
 class GamesSocialStoriesScreen extends StatefulWidget {
@@ -56,6 +57,7 @@ class _GamesSocialStoriesScreenState extends State<GamesSocialStoriesScreen>
     _tabCtrl = TabController(length: 2, vsync: this);
     _initTts();
     _loadRemoteGames();
+    ModuleGuideHelper.showOnScreenOpen(context, 'games_stories');
   }
 
   Future<void> _loadRemoteGames() async {
@@ -191,6 +193,9 @@ class _GamesSocialStoriesScreenState extends State<GamesSocialStoriesScreen>
             ),
           ],
         ),
+        actions: const [
+          ModuleGuideInfoButton(moduleKey: 'games_stories'),
+        ],
         bottom: TabBar(
           controller: _tabCtrl,
           labelColor: const Color(0xFF4F46E5),
